@@ -187,13 +187,14 @@ mark{background:#ffe066;color:#111;border-radius:3px;padding:0 1px}
     <button id="bakBtn" aria-label="備份整個對話框"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button><button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
   </div><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="cq" type="search" placeholder="搜尋這個對話框的文字" autocomplete="off"></label></div>
   <div id="msgs"></div>
-  <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
+  <div class="tb"><button class="rbtn" id="cImp" aria-label="匯入檔案"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
 </section>
 
 <div class="mask" id="mask" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 <audio id="player" playsinline></audio>
 <input type="file" id="phIn" accept="image/*" multiple hidden>
+<input type="file" id="impIn" accept="audio/*,video/*,image/*,.m4a,.mp3,.wav,.aac,.mp4,.mov,.caf" multiple hidden>
 <div id="viewer" hidden><img id="vImg" alt=""></div>
 
 <script>
@@ -400,7 +401,7 @@ async function saveRec(end){
   if(cur===c)renderChat(true);renderList();toast('已儲存');
 }
 $('#recBtn').onclick=()=>startRec('audio');$('#vidBtn').onclick=()=>startRec('video');
-$('#plusBtn').onclick=async()=>{const v=await modal({title:'新增',btns:[['RE','ok','audio'],['VIDEO','danger','video']]});if(v)startRec(v)};
+$('#plusBtn').onclick=async()=>{const v=await actionSheet('新增',[['匯入手機裡的影片、錄音、照片','imp','ok'],['RE（錄音）','audio'],['VIDEO（錄影）','video']]);if(v==='imp')pickImport(null);else if(v)startRec(v)};
 
 /* ---------- 聊天室 ---------- */
 let cur=null,busy=null,prog=0,progMsg='',urlMap={},playingMid=null;
@@ -566,6 +567,72 @@ async function sendNote(){
 }
 noteIn.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendNote()}};
 $('#sendB').onclick=sendNote;
+/* ---------- 拍照紀錄 ---------- */
+let phTarget=null;
+function pickPhoto(target){phTarget=target;const i=$('#phIn');i.value='';i.click()}
+async function shrink(file){
+  const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('讀不到這張照片'))};im.src=u});
+  const mk=max=>{const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c};
+  const big=await new Promise(r=>mk(2048).toBlob(r,'image/jpeg',.85));
+  return {blob:big||file,thumb:mk(240).toDataURL('image/jpeg',.7)};
+}
+async function addPhotos(files,target,titlePrefix){
+  let c=target&&recs.includes(target)?target:null;const now=Date.now(),d=new Date(now);
+  if(!c)c={id:now.toString(36)+Math.random().toString(36).slice(2,6),title:`${titlePrefix} ${d.getMonth()+1}/${d.getDate()} ${clock(d)}`,created:now,updated:now,opened:false,msgs:[]};
+  return c;
+}
+$('#phIn').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  const c=await addPhotos(files,phTarget,'PHOTO');let n=0;
+  for(const f of files){
+    try{const {blob,thumb}=await shrink(f);const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+      await putMedia(id,[blob]);mediaCache[id]=[blob];
+      c.msgs.push({id,kind:'image',nseg:1,poster:thumb,created:Date.now(),mime:'image/jpeg',translations:[]});n++}
+    catch(err){toast(err.message||'這張照片無法加入')}
+  }
+  if(!n)return;c.updated=Date.now();
+  try{await putRec(c)}catch(err){return modal({title:'儲存失敗',text:'手機空間可能不足：'+err.message})}
+  if(!recs.includes(c))recs.push(c);
+  if(cur===c)renderChat(true);renderList();toast(n>1?`已加入 ${n} 張照片`:'已加入照片');
+};
+$('#phBtn').onclick=()=>pickPhoto(null);$('#cPh').onclick=()=>pickPhoto(cur);
+$('#viewer').onclick=()=>{$('#viewer').hidden=true;$('#vImg').src=''};
+
+/* ---------- 匯入手機裡的檔案 ---------- */
+let impTarget=null;
+function pickImport(target){impTarget=target;const i=$('#impIn');i.value='';i.click()}
+const kindOf=f=>{const t=(f.type||'').toLowerCase(),n=(f.name||'').toLowerCase();
+  if(t.startsWith('image/')||/\.(jpe?g|png|heic|heif|gif|webp)$/.test(n))return'image';
+  if(t.startsWith('video/')||/\.(mp4|mov|m4v|webm|3gp)$/.test(n))return'video';
+  if(t.startsWith('audio/')||/\.(m4a|mp3|wav|aac|caf|ogg|opus|amr|flac)$/.test(n))return'audio';return''};
+function mediaInfo(f,kind){
+  return new Promise(res=>{const u=URL.createObjectURL(f),el=document.createElement(kind==='video'?'video':'audio');let done=false;
+    const fin=(dur,poster)=>{if(done)return;done=true;URL.revokeObjectURL(u);res({dur:isFinite(dur)?dur:0,poster:poster||''})};
+    el.preload='metadata';el.muted=true;el.playsInline=true;
+    el.onloadedmetadata=()=>{if(kind!=='video')return fin(el.duration);el.currentTime=Math.min(0.5,(el.duration||1)/2)};
+    el.onseeked=()=>{let p='';try{const k=240/Math.max(el.videoWidth,el.videoHeight);const c=document.createElement('canvas');c.width=Math.round(el.videoWidth*k);c.height=Math.round(el.videoHeight*k);c.getContext('2d').drawImage(el,0,0,c.width,c.height);p=c.toDataURL('image/jpeg',.7)}catch(e){}fin(el.duration,p)};
+    el.onerror=()=>fin(0,'');setTimeout(()=>fin(el.duration,''),8000);el.src=u;});
+}
+$('#impIn').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  const c=await addPhotos(files,impTarget,'IMPORT');let n=0;toast('匯入中…');
+  for(const f of files){
+    const kind=kindOf(f);if(!kind){toast(`「${f.name}」不是影片、錄音或照片`);continue}
+    try{
+      const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);let m;
+      if(kind==='image'){const {blob,thumb}=await shrink(f);await putMedia(id,[blob]);mediaCache[id]=[blob];m={id,kind:'image',nseg:1,poster:thumb,created:Date.now(),mime:'image/jpeg',translations:[]}}
+      else{const info=await mediaInfo(f,kind);const blob=f.slice(0,f.size,f.type||(kind==='video'?'video/mp4':'audio/mp4'));
+        await putMedia(id,[blob]);mediaCache[id]=[blob];
+        m={id,kind,nseg:1,poster:info.poster,duration:info.dur,created:Date.now(),mime:blob.type,transcript:'',sttLang:'',translations:[],imported:f.name}}
+      c.msgs.push(m);n++;
+    }catch(err){toast(`「${f.name}」匯入失敗：${err.message||'空間可能不足'}`)}
+  }
+  if(!n)return;c.updated=Date.now();
+  try{await putRec(c)}catch(err){return modal({title:'儲存失敗',text:'手機空間可能不足：'+err.message})}
+  if(!recs.includes(c))recs.push(c);
+  if(cur===c)renderChat(true);renderList();toast(`已匯入 ${n} 個檔案`);
+};
+$('#cImp').onclick=()=>pickImport(cur);
 $('#cRec').onclick=()=>startRec('audio',cur);$('#cVid').onclick=()=>startRec('video',cur);
 
 /* ---------- 語音轉文字：Whisper 在手機/電腦本機執行，不用 AI token ---------- */
@@ -709,7 +776,7 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29o';
+const VER='2026-11-29p';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
