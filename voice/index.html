@@ -281,7 +281,7 @@ $('#list').addEventListener('pointerdown',e=>{
 $('#list').addEventListener('click',async e=>{
   const li=e.target.closest('.item');if(!li)return;const r=recs.find(x=>x.id===li.dataset.id);
   if(e.target.closest('.del')){
-    const ok=await modal({title:'刪除',text:`「${r.title}」的檔案、文字和翻譯都會一起刪除，無法復原。`,btns:[['取消',''],['刪除','danger',1]]});
+    const ok=await modal({title:'確定要刪除嗎？',text:`「${r.title}」的檔案、文字和翻譯都會一起刪除，無法復原。`,btns:[['取消',''],['確定','danger',1]]});
     if(ok){await delConv(r);recs=recs.filter(x=>x!==r);openFg=null;renderList();toast('已刪除')}else closeOpen();
   }else if(e.target.closest('.ren')){await rename(r);closeOpen()}
 });
@@ -476,7 +476,7 @@ $('#msgs').addEventListener('click',async e=>{
   else if(act==='editT'){const v=await modal({title:'編輯文字',textarea:srcText(m),btns:[['取消',''],['儲存','ok',1]]});if(v!=null&&v.trim()){if(m.kind==='text')m.text=v.trim();else m.transcript=v.trim();await putRec(cur);renderChat();renderList()}}
   else if(act==='save')saveMsg(m);
   else if(act==='del'){
-    const ok=m.kind==='text'?true:await modal({title:'刪除這一段',text:m.kind==='image'?'這張照片會刪除，無法復原。':m.kind==='text'?'這則文字和翻譯都會刪除，無法復原。':'這一段的檔案、文字和翻譯都會刪除，無法復原。',btns:[['取消',''],['刪除','danger',1]]});if(!ok)return;
+    const ok=await modal({title:'確定要刪除嗎？',text:m.kind==='image'?'這張照片會刪除，無法復原。':m.kind==='text'?'這則文字和翻譯都會刪除，無法復原。':'這一段的檔案、文字和翻譯都會刪除，無法復原。',btns:[['取消',''],['確定','danger',1]]});if(!ok)return;
     if(playingMid===m.id){player.pause();playingMid=null}
     cur.msgs=cur.msgs.filter(x=>x!==m);(urlMap[m.id]||[]).forEach(u=>URL.revokeObjectURL(u));delete urlMap[m.id];
     if(m.kind!=='text'){delMedia(m.id);delete mediaCache[m.id]}
@@ -644,8 +644,11 @@ $('#setBtn').onclick=async()=>{
 document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target.value;saveS();toast('已切換模型')}});
 new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.model;s.dataset.set=1}}).observe($('#sheet'),{childList:true});
 
+/* ---------- 鍵盤出現時，讓輸入框留在鍵盤上方 ---------- */
+if(window.visualViewport){const vv=visualViewport;const fit=()=>{const c=$('#chat');c.style.height=vv.height+'px';c.style.top=vv.offsetTop+'px';c.style.bottom='auto';if(document.activeElement===noteIn){const m=$('#msgs');m.scrollTop=m.scrollHeight}};vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit);fit()}
+
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29g';
+const VER='2026-11-29h';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
