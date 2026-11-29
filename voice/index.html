@@ -156,6 +156,9 @@ mark{background:#ffe066;color:#111;border-radius:3px;padding:0 1px}
 .langs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:50vh;overflow-y:auto}
 .langs button{padding:12px 6px;border-radius:12px;background:var(--pill);font-size:15px;font-weight:600}
 .langs button.on{background:var(--green);color:#fff}
+.langs.small{grid-template-columns:repeat(4,1fr);gap:6px;max-height:none}
+.langs.small button{padding:9px 2px;font-size:13px}
+.setsheet{max-height:88vh;overflow-y:auto}
 .opt{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .opt label{font-size:14px;font-weight:700}
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 130px);transform:translateX(-50%);background:rgba(30,30,30,.92);color:#fff;padding:9px 16px;border-radius:18px;font-size:14px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none;max-width:88vw;text-align:center}
@@ -207,12 +210,15 @@ const MIC='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width=
 const CAM='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg>';
 const LANGS=[['zh-TW','繁體中文'],['zh-CN','简体中文'],['en','English'],['ja','日本語'],['ko','한국어'],['th','ไทย'],['vi','Tiếng Việt'],['id','Indonesia'],['ms','Melayu'],['tl','Filipino'],['es','Español'],['fr','Français'],['de','Deutsch'],['it','Italiano'],['pt','Português'],['ru','Русский'],['ar','العربية'],['hi','हिन्दी'],['tr','Türkçe'],['nl','Nederlands'],['pl','Polski'],['uk','Українська'],['km','ខ្មែរ'],['my','မြန်မာ']];
 const langName=c=>(LANGS.find(l=>l[0]===c)||[c,c])[1];
+const ZHN={'zh-TW':'中文','zh-CN':'簡體中文','en':'英文','ja':'日文','ko':'韓文','th':'泰文','vi':'越南文','id':'印尼文','ms':'馬來文','tl':'菲律賓文','es':'西班牙文','fr':'法文','de':'德文','it':'義大利文','pt':'葡萄牙文','ru':'俄文','ar':'阿拉伯文','hi':'印地文','tr':'土耳其文','nl':'荷蘭文','pl':'波蘭文','uk':'烏克蘭文','km':'高棉文','my':'緬甸文'};
+const SPZ={zh:'中文',en:'英文',ja:'日文',ko:'韓文',th:'泰文',vi:'越南文',id:'印尼文',ms:'馬來文',tl:'菲律賓文',es:'西班牙文',fr:'法文',de:'德文',it:'義大利文',pt:'葡萄牙文',ru:'俄文',ar:'阿拉伯文',hi:'印地文',tr:'土耳其文'};
+const tlBtns=id=>(S.tlBtns&&S.tlBtns.length?S.tlBtns:['en','zh-TW']).map(t=>`<button data-act="tl" data-tl="${t}" data-mid="${id}">翻成${ZHN[t]||t}</button>`).join('');
 
 let toastT;
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2400)};
 
 /* ---------- 設定 ---------- */
-const S={model:'Xenova/whisper-base',sttLang:'zh'};
+const S={model:'Xenova/whisper-base',sttLang:'zh',spoken:['zh','en'],tlBtns:['en','zh-TW']};
 const SPOKEN=[['zh','中文','chinese'],['en','English','english'],['ja','日本語','japanese'],['ko','한국어','korean'],['th','ไทย','thai'],['vi','Tiếng Việt','vietnamese'],['id','Indonesia','indonesian'],['ms','Melayu','malay'],['tl','Filipino','tagalog'],['es','Español','spanish'],['fr','Français','french'],['de','Deutsch','german'],['it','Italiano','italian'],['pt','Português','portuguese'],['ru','Русский','russian'],['ar','العربية','arabic'],['hi','हिन्दी','hindi'],['tr','Türkçe','turkish']];
 try{Object.assign(S,JSON.parse(localStorage.getItem('rc-set')||'{}'))}catch(e){}
 const saveS=()=>{try{localStorage.setItem('rc-set',JSON.stringify(S))}catch(e){}};
@@ -434,7 +440,7 @@ function renderChat(toBottom){
     if(day!==lastDay){h+=`<div class="chip">${day}</div>`;lastDay=day}
     const isB=busy&&busy.mid===m.id;
     if(m.kind==='text'){
-      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-lp="${id}">${hl(m.text)}</div></div><div class="mtools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
+      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-lp="${id}">${hl(m.text)}</div></div><div class="mtools">${tlBtns(id)}<button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
       (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${hl(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
       if(isB&&busy.type==='tr')h+=`<div class="row you">${av('譯','#f59e0b')}<div class="bub">${dots}</div></div>`;
       continue;
@@ -446,7 +452,7 @@ function renderChat(toBottom){
       ?`<div class="row me"><div class="meta">${clock(d)}<br>${fmtDur(m.duration)}</div><div class="bub vbub" data-lp="${id}"><video data-vid="${id}" controls playsinline preload="metadata"${okPoster(m.poster)?` poster="${m.poster}"`:''} src="${urls[0]}"></video></div></div>`
       :`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-lp="${id}" data-vm="${id}"><div class="voice"><button class="play" data-act="play" data-mid="${id}">${playingMid===m.id&&!player.paused?PAUSE:PLAY}</button><div class="prog" data-mid="${id}"><div class="wave">${WAVE.map(v=>`<i style="height:${v}%"></i>`).join('')}</div></div><span class="dur">${fmtDur(m.duration)}</span></div></div></div>`;
     h+=`<div class="mtools">${urls.length>1?`<span>${urls.length} 段連播</span>`:''}<button data-act="stt" data-mid="${id}">${m.transcript?'重新提取':'提取文字'}</button><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
-    if(m.transcript)h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl">文字內容${m.sttLang?'（'+esc((SPOKEN.find(l=>l[0]===m.sttLang)||['',''])[1])+'）':''}</div>${hl(m.transcript)}<div class="tools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他語言</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button></div></div></div>`;
+    if(m.transcript)h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl">文字內容${m.sttLang?'（'+esc((SPOKEN.find(l=>l[0]===m.sttLang)||['',''])[1])+'）':''}</div>${hl(m.transcript)}<div class="tools">${tlBtns(id)}<button data-act="more" data-mid="${id}">其他語言</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button></div></div></div>`;
     if(isB&&busy.type==='stt')h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl" id="busyLbl">${esc(progMsg||'準備中…')}</div>${dots}<div class="pbar"><i style="width:${prog}%"></i></div></div></div>`;
     (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${hl(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
     if(isB&&busy.type==='tr')h+=`<div class="row you">${av('譯','#f59e0b')}<div class="bub">${dots}</div></div>`;
@@ -683,12 +689,16 @@ async function toTrad(t){
     return cc(t);
   }catch(e){return t}
 }
-function askStt(m){
+function askStt(m,all){
   if(busy){toast('請等目前這段處理完');return}
+  const mine=SPOKEN.filter(l=>(S.spoken||['zh','en']).includes(l[0]));
+  if(!all&&mine.length===1){S.sttLang=mine[0][0];saveS();runStt(m,mine[0][0]);return}
+  const list=all?SPOKEN:mine;
   const sh=$('#sheet');sh.className='sheet';$('#mask').classList.remove('recm');
-  sh.innerHTML=`<h2>裡面說的是哪種語言？</h2><p>選對語言，文字才會用那個語言寫出來</p><div class="langs">${SPOKEN.map(l=>`<button data-s="${l[0]}" class="${l[0]===S.sttLang?'on':''}">${l[1]}</button>`).join('')}</div><div class="btns"><button id="sx">取消</button></div>`;
+  sh.innerHTML=`<h2>裡面說的是哪種語言？</h2><div class="langs">${list.map(l=>`<button data-s="${l[0]}" class="${l[0]===S.sttLang?'on':''}">${SPZ[l[0]]||l[1]}</button>`).join('')}</div><div class="btns">${all?'':'<button id="sall">其他語言</button>'}<button id="sx">取消</button></div>`;
   $('#mask').hidden=false;$('#mask').onclick=e=>{if(e.target.id==='mask')$('#mask').hidden=true};
   $('#sx').onclick=()=>$('#mask').hidden=true;
+  const sa=$('#sall');if(sa)sa.onclick=()=>askStt(m,true);
   sh.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{$('#mask').hidden=true;S.sttLang=b.dataset.s;saveS();runStt(m,b.dataset.s)});
 }
 async function runStt(m,lc){
@@ -738,14 +748,23 @@ function moreLang(m){
 /* ---------- 設定 ---------- */
 $('#setBtn').onclick=async()=>{
   let used='';try{const e=await navigator.storage.estimate();used=`目前使用約 ${(e.usage/1048576).toFixed(1)} MB`}catch(e){}
-  const v=await modal({title:'設定',html:`<div class="opt"><label>語音辨識模型（在本機執行，不花 AI token）</label><select id="mSel">
-    <option value="Xenova/whisper-tiny">快速（約 40 MB，準確度較低）</option>
-    <option value="Xenova/whisper-base">標準（約 80 MB，中英文較準）</option></select></div>
-    <p>所有檔案只存在這支手機的瀏覽器裡，不會上傳。刪除 Safari 網站資料會一併清除，重要的請用每段底下的「存檔」另存。${esc(used)}<br>版本 ${VER}</p>`,btns:[['完成','ok']]});
-  // 讀取選單需在關閉前，所以用事件
+  const sh=$('#sheet');sh.className='sheet setsheet';$('#mask').classList.remove('recm');
+  const grid=(arr,key,names)=>`<div class="langs small">${arr.map(l=>`<button data-k="${key}" data-v="${l[0]}" class="${(S[key]||[]).includes(l[0])?'on':''}">${names[l[0]]||l[1]}</button>`).join('')}</div>`;
+  sh.innerHTML=`<h2>設定</h2>
+    <div class="opt"><label>我會說的語言（按「提取文字」時只出現這些；只選一個就直接開始）</label>${grid(SPOKEN,'spoken',SPZ)}</div>
+    <div class="opt"><label>文字底下的翻譯按鈕（例如選日文，就會出現「翻成日文」）</label>${grid(LANGS,'tlBtns',ZHN)}</div>
+    <p style="text-align:left;margin:4px 0 10px">翻譯會自動判斷原文是哪種語言，所以日文、韓文、泰文、西班牙文、義大利文、法文、俄文、越南文、印尼文……按「翻成中文」都能翻成中文。其他沒選的語言，按「其他」還是找得到。</p>
+    <div class="opt"><label>語音辨識模型（在手機上執行，不花 AI token）</label><select id="mSel"><option value="Xenova/whisper-tiny">快速（約 40 MB，準確度較低）</option><option value="Xenova/whisper-base">標準（約 80 MB，中英文較準）</option></select></div>
+    <p style="text-align:left">所有檔案只存在這支手機裡，不會上傳。刪除主畫面圖示或 Safari 網站資料會一併清除，重要的請長按分享或用「備份」另存。${esc(used)}<br>版本 ${VER}</p>
+    <div class="btns"><button class="ok" id="setOk">完成</button></div>`;
+  $('#mSel').value=S.model;
+  $('#mask').hidden=false;const close=()=>{$('#mask').hidden=true;sh.className='sheet';if(cur)renderChat()};
+  $('#mask').onclick=e=>{if(e.target.id==='mask')close()};$('#setOk').onclick=close;
+  sh.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k,v=b.dataset.v;let a=(S[k]||[]).slice();
+    if(a.includes(v)){if(a.length===1){toast('至少要留一個');return}a=a.filter(x=>x!==v)}else a.push(v);
+    S[k]=a;saveS();b.classList.toggle('on',a.includes(v))});
 };
 document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target.value;saveS();toast('已切換模型')}});
-new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.model;s.dataset.set=1}}).observe($('#sheet'),{childList:true});
 
 /* ---------- iOS 主畫面 App 的鍵盤 bug：鍵盤收起後畫面縮小、往上跑 → 強制重新量一次畫面 ---------- */
 {const c=$('#chat');
@@ -776,7 +795,7 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29p';
+const VER='2026-11-29q';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
