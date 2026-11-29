@@ -69,7 +69,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 /* 聊天室 */
 .bar{display:flex;align-items:center;gap:4px;padding:6px 6px 6px}
-.bar button{width:42px;height:42px;display:grid;place-items:center;color:#fff}
+.bar button{width:48px;height:44px;display:grid;place-items:center;color:#fff}
 .bar svg{width:23px;height:23px}
 .bar h1{flex:1;font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
 #msgs{flex:1;overflow-y:auto;padding:10px 12px 20px;-webkit-overflow-scrolling:touch}
@@ -101,10 +101,10 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 @keyframes b{0%,100%{opacity:.3}50%{opacity:1}}
 .pbar{height:6px;background:rgba(0,0,0,.1);border-radius:3px;margin-top:8px;overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--green);width:0;transition:width .3s}
-.tb{display:flex;gap:8px;justify-content:flex-end;padding:8px 14px calc(env(safe-area-inset-bottom) + 8px);background:var(--navy)}
+.tb{display:flex;gap:6px;justify-content:flex-end;padding:6px 10px max(6px,calc(env(safe-area-inset-bottom) - 16px));background:var(--navy)}
 .tb{align-items:center}
-.tb .rbtn{background:rgba(255,255,255,.13);box-shadow:none;flex:none}
-#note{flex:1;min-width:0;height:34px;border:0;border-radius:17px;padding:0 14px;background:rgba(255,255,255,.13);color:#fff;font-size:16px;outline:none;font-family:inherit}
+.tb .rbtn{background:rgba(255,255,255,.13);box-shadow:none;flex:none;height:30px;min-width:30px;padding:0 8px}
+#note{flex:1;min-width:0;height:32px;border:0;border-radius:16px;padding:0 12px;background:rgba(255,255,255,.13);color:#fff;font-size:16px;outline:none;font-family:inherit}
 #note::placeholder{color:rgba(255,255,255,.5)}
 .send{width:32px;height:32px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;flex:none}
 .send[hidden]{display:none}
@@ -655,10 +655,18 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
   noteIn.addEventListener('blur',()=>{reset();setTimeout(reset,120);setTimeout(reset,400)});
   window.addEventListener('orientationchange',()=>setTimeout(reset,300));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.activeElement!==noteIn)reset()});
+  const fixPos=()=>{if(document.activeElement!==noteIn&&(c.style.height||window.scrollY||document.documentElement.scrollTop||Math.round(c.getBoundingClientRect().top)!==0))reset()};
+  document.addEventListener('touchstart',fixPos,{passive:true,capture:true});
+  setInterval(fixPos,1500);
+  /* 從左邊緣往右滑＝回上一頁 */
+  let sw=null;
+  c.addEventListener('touchstart',e=>{const t=e.touches[0];sw=t.clientX<28?{x:t.clientX,y:t.clientY}:null},{passive:true});
+  c.addEventListener('touchmove',e=>{if(!sw)return;const t=e.touches[0];if(t.clientX-sw.x>70&&Math.abs(t.clientY-sw.y)<60){sw=null;if(!recording)leaveChat()}},{passive:true});
+  c.addEventListener('touchend',()=>sw=null,{passive:true});
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29i';
+const VER='2026-11-29j';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
