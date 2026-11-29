@@ -69,9 +69,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 /* 聊天室 */
 .bar{display:flex;align-items:center;gap:4px;padding:6px 6px 8px}
-#chat .head.bar{padding-top:calc(env(safe-area-inset-top) + 56px)}
-#chat .bar button{width:56px;height:52px}
-#chat .bar svg{width:26px;height:26px}
+#chat .bar{padding:8px 6px 4px}
+#chat .bar button{width:48px;height:44px}
+mark{background:#ffe066;color:#111;border-radius:3px;padding:0 1px}
 .bar button{width:48px;height:44px;display:grid;place-items:center;color:#fff}
 .bar svg{width:23px;height:23px}
 .bar h1{flex:1;font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
@@ -175,12 +175,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 <!-- 聊天室 -->
 <section class="view" id="chat" hidden>
-  <div class="head bar">
+  <div class="head"><div class="bar">
     <button id="back" aria-label="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <h1 id="cTitle"></h1>
     
     <button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
-  </div>
+  </div><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="cq" type="search" placeholder="搜尋這個對話框的文字" autocomplete="off"></label></div>
   <div id="msgs"></div>
   <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
 </section>
@@ -406,7 +406,7 @@ async function openChat(id){
   cur=recs.find(r=>r.id===id);if(!cur)return;
   await Promise.all(cur.msgs.filter(m=>m.kind!=='text'&&!mediaCache[m.id]).map(async m=>{try{const x=await getMedia(m.id);if(x&&x.blobs&&x.blobs.length)mediaCache[m.id]=x.blobs}catch(e){}}));
   if(!cur.opened){cur.opened=true;putRec(cur);renderList()}
-  $('#cTitle').textContent=cur.title;$('#home').hidden=true;$('#chat').hidden=false;renderChat(true);
+  $('#cq').value='';$('#cTitle').textContent=cur.title;$('#home').hidden=true;$('#chat').hidden=false;renderChat(true);
 }
 function leaveChat(){noteIn.blur();player.pause();playingMid=null;document.querySelectorAll('#msgs video').forEach(v=>v.pause());Object.values(urlMap).flat().forEach(u=>URL.revokeObjectURL(u));urlMap={};$('#chat').hidden=true;$('#home').hidden=false;cur=null;renderList()}
 $('#back').onclick=leaveChat;
@@ -415,16 +415,20 @@ const WAVE=Array.from({length:28},(_,i)=>30+Math.round(60*Math.abs(Math.sin(i*1.
 const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>',PAUSE='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
 const av=(txt,c)=>`<div class="mini" style="background:${c}">${txt}</div>`;
 const dots='<div class="typing"><i></i><i></i><i></i></div>';
+function hl(t){const e=esc(t);const q=($('#cq').value||'').trim();if(!q)return e;const qe=esc(q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return e.replace(new RegExp(qe,'gi'),m=>`<mark>${m}</mark>`)}
+$('#cq').oninput=()=>renderChat(!$('#cq').value.trim());
 function renderChat(toBottom){
   const c=cur;if(!c)return;const box=$('#msgs');const keep=box.scrollTop;
-  const ms=msgsOf(c).slice().sort((a,b)=>a.created-b.created);let h='',lastDay='';
+  const q=($('#cq').value||'').trim().toLowerCase();
+  let ms=msgsOf(c).slice().sort((a,b)=>a.created-b.created);let h='',lastDay='';
+  if(q){ms=ms.filter(m=>(srcText(m)+' '+(m.translations||[]).map(x=>x.text).join(' ')).toLowerCase().includes(q));h=`<div class="chip">${ms.length?`找到 ${ms.length} 則`:`找不到「${esc(q)}」`}</div>`;toBottom=false}
   for(const m of ms){
     const d=new Date(m.created),day=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`,id=esc(m.id);
     if(day!==lastDay){h+=`<div class="chip">${day}</div>`;lastDay=day}
     const isB=busy&&busy.mid===m.id;
     if(m.kind==='text'){
-      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub">${esc(m.text)}</div></div><div class="mtools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
-      (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${esc(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
+      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub">${hl(m.text)}</div></div><div class="mtools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
+      (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${hl(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
       if(isB&&busy.type==='tr')h+=`<div class="row you">${av('譯','#f59e0b')}<div class="bub">${dots}</div></div>`;
       continue;
     }
@@ -435,12 +439,12 @@ function renderChat(toBottom){
       ?`<div class="row me"><div class="meta">${clock(d)}<br>${fmtDur(m.duration)}</div><div class="bub vbub"><video data-vid="${id}" controls playsinline preload="metadata"${okPoster(m.poster)?` poster="${m.poster}"`:''} src="${urls[0]}"></video></div></div>`
       :`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-vm="${id}"><div class="voice"><button class="play" data-act="play" data-mid="${id}">${playingMid===m.id&&!player.paused?PAUSE:PLAY}</button><div class="prog" data-mid="${id}"><div class="wave">${WAVE.map(v=>`<i style="height:${v}%"></i>`).join('')}</div></div><span class="dur">${fmtDur(m.duration)}</span></div></div></div>`;
     h+=`<div class="mtools">${urls.length>1?`<span>${urls.length} 段連播</span>`:''}<button data-act="stt" data-mid="${id}">${m.transcript?'重新提取':'提取文字'}</button><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
-    if(m.transcript)h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl">文字內容${m.sttLang?'（'+esc((SPOKEN.find(l=>l[0]===m.sttLang)||['',''])[1])+'）':''}</div>${esc(m.transcript)}<div class="tools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他語言</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button></div></div></div>`;
+    if(m.transcript)h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl">文字內容${m.sttLang?'（'+esc((SPOKEN.find(l=>l[0]===m.sttLang)||['',''])[1])+'）':''}</div>${hl(m.transcript)}<div class="tools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他語言</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button></div></div></div>`;
     if(isB&&busy.type==='stt')h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl" id="busyLbl">${esc(progMsg||'準備中…')}</div>${dots}<div class="pbar"><i style="width:${prog}%"></i></div></div></div>`;
-    (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${esc(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
+    (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${hl(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
     if(isB&&busy.type==='tr')h+=`<div class="row you">${av('譯','#f59e0b')}<div class="bub">${dots}</div></div>`;
   }
-  box.innerHTML=h;box.scrollTop=toBottom?box.scrollHeight:keep;
+  box.innerHTML=h;box.scrollTop=toBottom?box.scrollHeight:(q?0:keep);
   box.querySelectorAll('video[data-vid]').forEach(v=>{const m=findMsg(v.dataset.vid);if(!m)return;const urls=urlsOf(m);let i=0;
     v.onplay=()=>{player.pause();box.querySelectorAll('video').forEach(o=>o!==v&&o.pause())};
     v.onended=()=>{if(++i<urls.length){v.src=urls[i];v.play().catch(()=>{})}else{i=0;v.src=urls[0]}};
@@ -622,10 +626,11 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
 /* ---------- iOS 主畫面 App 的鍵盤 bug：鍵盤收起後畫面縮小、往上跑 → 強制重新量一次畫面 ---------- */
 {const c=$('#chat');
   let maxVH=window.innerHeight;
-  addEventListener('resize',()=>{maxVH=Math.max(maxVH,window.innerHeight);if(document.activeElement!==noteIn)setTimeout(heal,140)});
+  const typing=()=>{const a=document.activeElement;return a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')};
+  addEventListener('resize',()=>{maxVH=Math.max(maxVH,window.innerHeight);if(!typing())setTimeout(heal,140)});
   let failedAt=-1;
   function heal(fromTouch){
-    if(document.activeElement===noteIn)return;
+    if(typing())return;
     if(fromTouch===true&&failedAt===window.innerHeight)return;
     const off=window.visualViewport?visualViewport.offsetTop:0;
     if(maxVH-window.innerHeight<=4&&off<=1&&!window.scrollY)return;
@@ -635,8 +640,8 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
     m.scrollTop=st;l.scrollTop=lt;window.scrollTo(0,0);
     failedAt=(maxVH-window.innerHeight>4)?window.innerHeight:-1;
   }
-  noteIn.addEventListener('blur',()=>{setTimeout(heal,140);setTimeout(heal,500);setTimeout(heal,1200)});
-  $('#msgs').addEventListener('pointerdown',()=>{if(document.activeElement===noteIn)noteIn.blur()});
+  document.addEventListener('focusout',()=>{setTimeout(heal,140);setTimeout(heal,500);setTimeout(heal,1200)});
+  $('#msgs').addEventListener('pointerdown',()=>{if(typing())document.activeElement.blur()});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(heal,200)});
   document.addEventListener('touchend',()=>setTimeout(()=>heal(true),50),{passive:true});
   /* 從左邊緣往右滑＝回上一頁 */
@@ -647,7 +652,7 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29m';
+const VER='2026-11-29n';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
