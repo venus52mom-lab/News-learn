@@ -104,13 +104,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .tb{display:flex;gap:6px;justify-content:flex-end;padding:6px 10px max(6px,calc(env(safe-area-inset-bottom) - 16px));background:var(--navy)}
 .tb{align-items:center}
 .tb .rbtn{background:rgba(255,255,255,.13);box-shadow:none;flex:none;height:30px;min-width:30px;padding:0 8px}
-.fake{flex:1;min-width:0;height:32px;border-radius:16px;padding:0 12px;background:rgba(255,255,255,.13);color:rgba(255,255,255,.55);font-size:15px;text-align:left}
-#compose{background:var(--navy2);padding:8px 10px 10px}
-#compose[hidden]{display:none}
-#note{display:block;width:100%;border:0;border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.95);color:#111;font-size:16px;line-height:1.4;outline:none;font-family:inherit;resize:none}
-.cbtn{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
-.cbtn button{height:32px;padding:0 16px;border-radius:16px;background:rgba(255,255,255,.15);color:#fff;font-size:14px;font-weight:700}
-.cbtn .go{background:var(--green)}
+#note{flex:1;min-width:0;height:32px;border:0;border-radius:16px;padding:0 12px;background:rgba(255,255,255,.13);color:#fff;font-size:16px;outline:none;font-family:inherit}
+#note::placeholder{color:rgba(255,255,255,.5)}
+.send{width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;flex:none}
+.send[hidden]{display:none}
+.send svg{width:15px;height:15px}
 .mtools{display:flex;justify-content:flex-end;gap:14px;margin:-4px 2px 6px;font-size:12px;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.25)}
 .mtools button{font-size:12px;color:#fff;padding:4px 0;font-weight:600}
 .mtools span{padding:4px 0}
@@ -180,9 +178,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     
     <button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
   </div>
-  <div id="compose" hidden><textarea id="note" rows="3" placeholder="輸入要記錄的文字"></textarea><div class="cbtn"><button id="noteX">取消</button><button id="sendB" class="go">送出</button></div></div>
   <div id="msgs"></div>
-  <div class="tb"><button class="fake" id="noteFake">輸入文字紀錄</button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
+  <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
 </section>
 
 <div class="mask" id="mask" hidden><div class="sheet" id="sheet"></div></div>
@@ -408,7 +405,7 @@ async function openChat(id){
   if(!cur.opened){cur.opened=true;putRec(cur);renderList()}
   $('#cTitle').textContent=cur.title;$('#home').hidden=true;$('#chat').hidden=false;renderChat(true);
 }
-function leaveChat(){if(!$('#compose').hidden){noteIn.value='';closeCompose()}player.pause();playingMid=null;document.querySelectorAll('#msgs video').forEach(v=>v.pause());Object.values(urlMap).flat().forEach(u=>URL.revokeObjectURL(u));urlMap={};$('#chat').hidden=true;$('#home').hidden=false;cur=null;renderList()}
+function leaveChat(){noteIn.blur();player.pause();playingMid=null;document.querySelectorAll('#msgs video').forEach(v=>v.pause());Object.values(urlMap).flat().forEach(u=>URL.revokeObjectURL(u));urlMap={};$('#chat').hidden=true;$('#home').hidden=false;cur=null;renderList()}
 $('#back').onclick=leaveChat;
 $('#renBtn').onclick=()=>cur&&rename(cur);
 const WAVE=Array.from({length:28},(_,i)=>30+Math.round(60*Math.abs(Math.sin(i*1.7)*Math.cos(i*.6))));
@@ -495,16 +492,15 @@ async function saveMsg(m){
   const urls=urlsOf(m);files.forEach((f,i)=>{const a=document.createElement('a');a.href=urls[i];a.download=f.name;a.click()});
 }
 const noteIn=$('#note');
-function closeCompose(){noteIn.blur();$('#compose').hidden=true;setTimeout(()=>window.scrollTo(0,0),50)}
-$('#noteFake').onclick=()=>{$('#compose').hidden=false;noteIn.focus()};
-$('#noteX').onclick=()=>{noteIn.value='';closeCompose()};
+noteIn.oninput=()=>{$('#sendB').hidden=!noteIn.value.trim()};
 async function sendNote(){
-  const t=noteIn.value.trim();if(!t||!cur){closeCompose();return}const now=Date.now();
+  const t=noteIn.value.trim();if(!t||!cur)return;const now=Date.now();
   cur.msgs.push({id:now.toString(36)+Math.random().toString(36).slice(2,6),kind:'text',text:t,created:now,translations:[]});cur.updated=now;
-  noteIn.value='';closeCompose();
+  noteIn.value='';$('#sendB').hidden=true;
   try{await putRec(cur)}catch(e){toast('儲存失敗')}
   renderChat(true);
 }
+noteIn.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendNote()}};
 $('#sendB').onclick=sendNote;
 $('#cRec').onclick=()=>startRec('audio',cur);$('#cVid').onclick=()=>startRec('video',cur);
 
@@ -620,9 +616,27 @@ $('#setBtn').onclick=async()=>{
 document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target.value;saveS();toast('已切換模型')}});
 new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.model;s.dataset.set=1}}).observe($('#sheet'),{childList:true});
 
-/* ---------- 鍵盤收起後確保畫面回到原位；左邊緣右滑返回 ---------- */
+/* ---------- iOS 主畫面 App 的鍵盤 bug：鍵盤收起後畫面縮小、往上跑 → 強制重新量一次畫面 ---------- */
 {const c=$('#chat');
-  noteIn.addEventListener('blur',()=>{window.scrollTo(0,0);setTimeout(()=>window.scrollTo(0,0),300)});
+  let maxVH=window.innerHeight;
+  addEventListener('resize',()=>{maxVH=Math.max(maxVH,window.innerHeight);if(document.activeElement!==noteIn)setTimeout(heal,140)});
+  let failedAt=-1;
+  function heal(fromTouch){
+    if(document.activeElement===noteIn)return;
+    if(fromTouch===true&&failedAt===window.innerHeight)return;
+    const off=window.visualViewport?visualViewport.offsetTop:0;
+    if(maxVH-window.innerHeight<=4&&off<=1&&!window.scrollY)return;
+    const v=document.querySelector('.view:not([hidden])');if(!v)return;
+    const m=$('#msgs'),st=m.scrollTop,l=$('#list'),lt=l.scrollTop;
+    v.style.display='none';void v.offsetHeight;v.style.display='';
+    m.scrollTop=st;l.scrollTop=lt;window.scrollTo(0,0);
+    failedAt=(maxVH-window.innerHeight>4)?window.innerHeight:-1;
+  }
+  noteIn.addEventListener('blur',()=>{setTimeout(heal,140);setTimeout(heal,500);setTimeout(heal,1200)});
+  $('#msgs').addEventListener('pointerdown',()=>{if(document.activeElement===noteIn)noteIn.blur()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(heal,200)});
+  document.addEventListener('touchend',()=>setTimeout(()=>heal(true),50),{passive:true});
+  /* 從左邊緣往右滑＝回上一頁 */
   let sw=null;
   c.addEventListener('touchstart',e=>{const t=e.touches[0];sw=t.clientX<28?{x:t.clientX,y:t.clientY}:null},{passive:true});
   c.addEventListener('touchmove',e=>{if(!sw)return;const t=e.touches[0];if(t.clientX-sw.x>70&&Math.abs(t.clientY-sw.y)<60){sw=null;if(!recording)leaveChat()}},{passive:true});
@@ -630,7 +644,7 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29k';
+const VER='2026-11-29l';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
