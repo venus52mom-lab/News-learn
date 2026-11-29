@@ -71,6 +71,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .bar{display:flex;align-items:center;gap:4px;padding:6px 6px 8px}
 #chat .bar{padding:8px 6px 4px}
 #chat .bar button{width:48px;height:44px}
+[data-lp]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+[data-lp].lp{filter:brightness(.85)}
+.asheet{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.asheet button{padding:14px;border-radius:14px;background:var(--pill);font-weight:700;font-size:16px}
+.asheet .ok{background:var(--green);color:#fff}
 mark{background:#ffe066;color:#111;border-radius:3px;padding:0 1px}
 .bar button{width:48px;height:44px;display:grid;place-items:center;color:#fff}
 .bar svg{width:23px;height:23px}
@@ -179,7 +184,7 @@ mark{background:#ffe066;color:#111;border-radius:3px;padding:0 1px}
     <button id="back" aria-label="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <h1 id="cTitle"></h1>
     
-    <button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+    <button id="bakBtn" aria-label="備份整個對話框"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button><button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
   </div><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="cq" type="search" placeholder="搜尋這個對話框的文字" autocomplete="off"></label></div>
   <div id="msgs"></div>
   <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
@@ -411,6 +416,7 @@ async function openChat(id){
 function leaveChat(){noteIn.blur();player.pause();playingMid=null;document.querySelectorAll('#msgs video').forEach(v=>v.pause());Object.values(urlMap).flat().forEach(u=>URL.revokeObjectURL(u));urlMap={};$('#chat').hidden=true;$('#home').hidden=false;cur=null;renderList()}
 $('#back').onclick=leaveChat;
 $('#renBtn').onclick=()=>cur&&rename(cur);
+$('#bakBtn').onclick=async()=>{if(!cur)return;const v=await actionSheet('備份整個對話框',[['把所有影片、錄音、照片和文字紀錄分享／儲存到手機','all','ok']]);if(v)backupConv(cur)};
 const WAVE=Array.from({length:28},(_,i)=>30+Math.round(60*Math.abs(Math.sin(i*1.7)*Math.cos(i*.6))));
 const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>',PAUSE='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
 const av=(txt,c)=>`<div class="mini" style="background:${c}">${txt}</div>`;
@@ -427,17 +433,17 @@ function renderChat(toBottom){
     if(day!==lastDay){h+=`<div class="chip">${day}</div>`;lastDay=day}
     const isB=busy&&busy.mid===m.id;
     if(m.kind==='text'){
-      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub">${hl(m.text)}</div></div><div class="mtools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
+      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-lp="${id}">${hl(m.text)}</div></div><div class="mtools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
       (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${hl(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
       if(isB&&busy.type==='tr')h+=`<div class="row you">${av('譯','#f59e0b')}<div class="bub">${dots}</div></div>`;
       continue;
     }
     const urls=urlsOf(m);
     if(!urls.length){h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub">（這段檔案讀不到了）</div></div><div class="mtools"><button data-act="del" data-mid="${id}">刪除</button></div>`;continue}
-    if(m.kind==='image'){h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub vbub"><img class="photo" data-act="view" data-mid="${id}" src="${urls[0]}" alt="照片"></div></div><div class="mtools"><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;continue}
+    if(m.kind==='image'){h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub vbub" data-lp="${id}"><img class="photo" data-act="view" data-mid="${id}" src="${urls[0]}" alt="照片"></div></div><div class="mtools"><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;continue}
     h+=m.kind==='video'
-      ?`<div class="row me"><div class="meta">${clock(d)}<br>${fmtDur(m.duration)}</div><div class="bub vbub"><video data-vid="${id}" controls playsinline preload="metadata"${okPoster(m.poster)?` poster="${m.poster}"`:''} src="${urls[0]}"></video></div></div>`
-      :`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-vm="${id}"><div class="voice"><button class="play" data-act="play" data-mid="${id}">${playingMid===m.id&&!player.paused?PAUSE:PLAY}</button><div class="prog" data-mid="${id}"><div class="wave">${WAVE.map(v=>`<i style="height:${v}%"></i>`).join('')}</div></div><span class="dur">${fmtDur(m.duration)}</span></div></div></div>`;
+      ?`<div class="row me"><div class="meta">${clock(d)}<br>${fmtDur(m.duration)}</div><div class="bub vbub" data-lp="${id}"><video data-vid="${id}" controls playsinline preload="metadata"${okPoster(m.poster)?` poster="${m.poster}"`:''} src="${urls[0]}"></video></div></div>`
+      :`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-lp="${id}" data-vm="${id}"><div class="voice"><button class="play" data-act="play" data-mid="${id}">${playingMid===m.id&&!player.paused?PAUSE:PLAY}</button><div class="prog" data-mid="${id}"><div class="wave">${WAVE.map(v=>`<i style="height:${v}%"></i>`).join('')}</div></div><span class="dur">${fmtDur(m.duration)}</span></div></div></div>`;
     h+=`<div class="mtools">${urls.length>1?`<span>${urls.length} 段連播</span>`:''}<button data-act="stt" data-mid="${id}">${m.transcript?'重新提取':'提取文字'}</button><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
     if(m.transcript)h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl">文字內容${m.sttLang?'（'+esc((SPOKEN.find(l=>l[0]===m.sttLang)||['',''])[1])+'）':''}</div>${hl(m.transcript)}<div class="tools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他語言</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button></div></div></div>`;
     if(isB&&busy.type==='stt')h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl" id="busyLbl">${esc(progMsg||'準備中…')}</div>${dots}<div class="pbar"><i style="width:${prog}%"></i></div></div></div>`;
@@ -491,12 +497,63 @@ $('#msgs').addEventListener('click',async e=>{
     else{cur.updated=Math.max(...cur.msgs.map(x=>x.created));await putRec(cur);renderChat();toast('已刪除')}
   }
 });
-async function saveMsg(m){
-  const isV=m.kind==='video',mime=m.mime||segsOf(m)[0].type||'';const ext=m.kind==='image'?'jpg':mime.includes('webm')?'webm':mime.includes('ogg')?'ogg':isV?'mp4':'m4a';
-  const d=new Date(m.created),base=`${m.kind==='image'?'PHOTO':isV?'VIDEO':'RE'} ${d.getMonth()+1}-${d.getDate()} ${clock(d).replace(':','')}`,list=segsOf(m);
-  const files=list.map((b,i)=>new File([b],`${base}${list.length>1?'-'+(i+1):''}.${ext}`,{type:b.type||mime}));
-  if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files})}catch(e){}return}
-  const urls=urlsOf(m);files.forEach((f,i)=>{const a=document.createElement('a');a.href=urls[i];a.download=f.name;a.click()});
+function filesOf(m,prefix=''){
+  if(m.kind==='text')return[];
+  const isV=m.kind==='video',mime=m.mime||(segsOf(m)[0]||{}).type||'';const ext=m.kind==='image'?'jpg':mime.includes('webm')?'webm':mime.includes('ogg')?'ogg':isV?'mp4':'m4a';
+  const d=new Date(m.created),base=`${prefix}${m.kind==='image'?'PHOTO':isV?'VIDEO':'RE'} ${d.getMonth()+1}-${d.getDate()} ${clock(d).replace(':','-')}`,list=segsOf(m);
+  return list.map((b,i)=>new File([b],`${base}${list.length>1?'-'+(i+1):''}.${ext}`,{type:b.type||mime}));
+}
+async function shareFiles(files,title){
+  try{
+    if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title});return}
+  }catch(e){if(e&&e.name==='AbortError')return;toast('分享失敗：檔案可能太大，請改成一段一段分享');return}
+  files.forEach(f=>{const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)});
+}
+function saveMsg(m){return shareFiles(filesOf(m))}
+function convTextFile(c){
+  const lines=[c.title,''];
+  for(const m of msgsOf(c).slice().sort((a,b)=>a.created-b.created)){
+    const d=new Date(m.created),t=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${clock(d)}`;
+    lines.push(`[${t}] ${m.kind==='text'?'文字':m.kind==='image'?'照片':m.kind==='video'?'影片':'錄音'}`);
+    if(m.kind==='text')lines.push(m.text);else if(m.transcript)lines.push('（提取文字）'+m.transcript);
+    (m.translations||[]).forEach(x=>lines.push(`（${langName(x.tl)}）${x.text}`));lines.push('');
+  }
+  return new File([lines.join('\n')],`${c.title.replace(/[\\/:*?"<>|]/g,'-')} 文字紀錄.txt`,{type:'text/plain'});
+}
+function backupConv(c){
+  const ms=msgsOf(c).slice().sort((a,b)=>a.created-b.created);let n=0;const files=[];
+  for(const m of ms){if(m.kind!=='text'){n++;files.push(...filesOf(m,String(n).padStart(2,'0')+' '))}}
+  files.push(convTextFile(c));
+  return shareFiles(files,c.title);
+}
+function actionSheet(title,items){
+  return new Promise(res=>{
+    const sh=$('#sheet');sh.className='sheet';$('#mask').classList.remove('recm');
+    sh.innerHTML=`<h2>${esc(title)}</h2><div class="asheet">${items.map((it,i)=>`<button data-i="${i}" class="${it[2]||''}">${esc(it[0])}</button>`).join('')}<button data-i="-1">取消</button></div>`;
+    $('#mask').hidden=false;
+    const done=v=>{$('#mask').hidden=true;$('#mask').onclick=null;res(v)};
+    sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;done(i<0?null:items[i][1])});
+    $('#mask').onclick=e=>{if(e.target.id==='mask')done(null)};
+  });
+}
+/* 長按一段 → 分享／儲存／備份 */
+{let lpT=null,lpEl=null,lpXY=null,lpFired=0;
+  const box=$('#msgs');
+  box.addEventListener('pointerdown',e=>{const el=e.target.closest('[data-lp]');if(!el)return;lpEl=el;lpXY=[e.clientX,e.clientY];clearTimeout(lpT);
+    lpT=setTimeout(async()=>{lpFired=Date.now();el.classList.add('lp');const m=findMsg(el.dataset.lp);setTimeout(()=>el.classList.remove('lp'),300);if(!m)return;
+      let v;
+      if(m.kind==='text')v=await actionSheet('這則文字',[['分享文字（LINE 等）','sharet','ok'],['複製','copy'],['備份整個對話框','all']]);
+      else v=await actionSheet(m.kind==='image'?'這張照片':m.kind==='video'?'這段影片':'這段錄音',[['分享／儲存到手機','share','ok'],['備份整個對話框','all']]);
+      if(v==='share')saveMsg(m);
+      else if(v==='sharet'){try{await navigator.share({text:m.text})}catch(err){if(!err||err.name!=='AbortError'){try{await navigator.clipboard.writeText(m.text);toast('已複製，可以貼到 LINE')}catch(e2){}}}}
+      else if(v==='copy'){try{await navigator.clipboard.writeText(m.text);toast('已複製')}catch(err){toast('無法複製')}}
+      else if(v==='all')backupConv(cur);
+    },550)});
+  const cancel=()=>{clearTimeout(lpT);lpT=null};
+  box.addEventListener('pointermove',e=>{if(lpXY&&Math.hypot(e.clientX-lpXY[0],e.clientY-lpXY[1])>10)cancel()});
+  box.addEventListener('pointerup',cancel);box.addEventListener('pointercancel',cancel);
+  box.addEventListener('contextmenu',e=>{if(e.target.closest('[data-lp]'))e.preventDefault()});
+  box.addEventListener('click',e=>{if(Date.now()-lpFired<700){e.preventDefault();e.stopPropagation()}},true);
 }
 const noteIn=$('#note');
 noteIn.oninput=()=>{$('#sendB').hidden=!noteIn.value.trim()};
@@ -652,7 +709,7 @@ new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.mod
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29n';
+const VER='2026-11-29o';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
