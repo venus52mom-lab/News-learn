@@ -102,7 +102,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .pbar{height:6px;background:rgba(0,0,0,.1);border-radius:3px;margin-top:8px;overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--green);width:0;transition:width .3s}
 .tb{display:flex;gap:8px;justify-content:flex-end;padding:8px 14px calc(env(safe-area-inset-bottom) + 8px);background:var(--navy)}
-.tb .rbtn{background:rgba(255,255,255,.13);box-shadow:none}
+.tb{align-items:center}
+.tb .rbtn{background:rgba(255,255,255,.13);box-shadow:none;flex:none}
+#note{flex:1;min-width:0;height:34px;border:0;border-radius:17px;padding:0 14px;background:rgba(255,255,255,.13);color:#fff;font-size:16px;outline:none;font-family:inherit}
+#note::placeholder{color:rgba(255,255,255,.5)}
+.send{width:32px;height:32px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;flex:none}
+.send[hidden]{display:none}
+.send svg{width:16px;height:16px}
 .mtools{display:flex;justify-content:flex-end;gap:14px;margin:-4px 2px 6px;font-size:12px;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.25)}
 .mtools button{font-size:12px;color:#fff;padding:4px 0;font-weight:600}
 .mtools span{padding:4px 0}
@@ -168,7 +174,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
   </div>
   <div id="msgs"></div>
-  <div class="tb"><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
+  <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
 </section>
 
 <div class="mask" id="mask" hidden><div class="sheet" id="sheet"></div></div>
@@ -218,22 +224,23 @@ const msgsOf=c=>c.msgs||[];
 const segsOf=m=>m.segs&&m.segs.length?m.segs:[m.blob];
 const okPoster=p=>typeof p==='string'&&p.startsWith('data:image/');
 const lastMsg=c=>msgsOf(c).slice().sort((a,b)=>a.created-b.created).pop();
-const convText=c=>msgsOf(c).map(m=>(m.transcript||'')+' '+(m.translations||[]).map(x=>x.text).join(' ')).join(' ');
+const srcText=m=>m.kind==='text'?m.text||'':m.transcript||'';
+const convText=c=>msgsOf(c).map(m=>srcText(m)+' '+(m.translations||[]).map(x=>x.text).join(' ')).join(' ');
 
 /* ---------- 列表 ---------- */
 let filter='all';
 function renderList(){
   const q=$('#q').value.trim().toLowerCase();
-  const items=recs.filter(c=>(filter==='all'||msgsOf(c).some(m=>m.transcript))&&(!q||(c.title+' '+convText(c)).toLowerCase().includes(q))).sort((a,b)=>(b.updated||b.created)-(a.updated||a.created));
+  const items=recs.filter(c=>(filter==='all'||msgsOf(c).some(m=>srcText(m)))&&(!q||(c.title+' '+convText(c)).toLowerCase().includes(q))).sort((a,b)=>(b.updated||b.created)-(a.updated||a.created));
   const L=$('#list');
   if(!items.length){L.innerHTML=`<li class="empty"><b>${recs.length?'找不到符合的項目':'還沒有內容'}</b>${recs.length?'換個關鍵字試試':'按右下角 RE 或攝影機開始，<br>每一段都會變成一個對話框'}</li>`;return}
   L.innerHTML=items.map(c=>{
-    const ms=msgsOf(c),lm=lastMsg(c)||{},pv=ms.find(m=>okPoster(m.poster));const hasT=ms.some(m=>m.transcript);
-    const prev=lm.transcript?esc(lm.transcript):(lm.kind==='video'?'影片 ':'語音訊息 ')+fmtDur(lm.duration||0);
+    const ms=msgsOf(c),lm=lastMsg(c)||{},pv=ms.find(m=>okPoster(m.poster));const hasT=ms.some(m=>srcText(m));
+    const prev=srcText(lm)?esc(srcText(lm)):(lm.kind==='video'?'影片 ':'語音訊息 ')+fmtDur(lm.duration||0);
     return `<li class="item" data-id="${esc(c.id)}">
     <div class="acts"><button class="ren">重新命名</button><button class="del">刪除</button></div>
     <div class="fg">
-      <div class="av" style="background:${colorOf(c.id)}${pv?` url('${pv.poster}') center/cover`:''}">${pv?'':(lm.kind==='video'?CAM:MIC)}${hasT?'<span class="tag">文</span>':''}</div>
+      <div class="av" style="background:${colorOf(c.id)}${pv?` url('${pv.poster}') center/cover`:''}">${pv?'':(lm.kind==='video'?CAM:lm.kind==='text'?'<b style="font-size:20px">文</b>':MIC)}${hasT?'<span class="tag">文</span>':''}</div>
       <div class="mid"><div class="ttl">${esc(c.title)}${ms.length>1?` <span class="cnt">(${ms.length})</span>`:''}</div><div class="pv">${prev}</div></div>
       <div class="rt"><span class="tm">${fmtTime(c.updated||c.created)}</span>${c.opened?'':'<span class="badge">新</span>'}</div>
     </div></li>`}).join('');
@@ -393,12 +400,18 @@ function renderChat(toBottom){
   for(const m of ms){
     const d=new Date(m.created),day=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`,id=esc(m.id);
     if(day!==lastDay){h+=`<div class="chip">${day}</div>`;lastDay=day}
+    const isB=busy&&busy.mid===m.id;
+    if(m.kind==='text'){
+      h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub">${esc(m.text)}</div></div><div class="mtools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
+      (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${esc(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
+      if(isB&&busy.type==='tr')h+=`<div class="row you">${av('譯','#f59e0b')}<div class="bub">${dots}</div></div>`;
+      continue;
+    }
     const urls=urlsOf(m);
     h+=m.kind==='video'
       ?`<div class="row me"><div class="meta">${clock(d)}<br>${fmtDur(m.duration)}</div><div class="bub vbub"><video data-vid="${id}" controls playsinline preload="metadata"${okPoster(m.poster)?` poster="${m.poster}"`:''} src="${urls[0]}"></video></div></div>`
       :`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-vm="${id}"><div class="voice"><button class="play" data-act="play" data-mid="${id}">${playingMid===m.id&&!player.paused?PAUSE:PLAY}</button><div class="prog" data-mid="${id}"><div class="wave">${WAVE.map(v=>`<i style="height:${v}%"></i>`).join('')}</div></div><span class="dur">${fmtDur(m.duration)}</span></div></div></div>`;
     h+=`<div class="mtools">${urls.length>1?`<span>${urls.length} 段連播</span>`:''}<button data-act="stt" data-mid="${id}">${m.transcript?'重新提取':'提取文字'}</button><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;
-    const isB=busy&&busy.mid===m.id;
     if(m.transcript)h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl">文字內容${m.sttLang?'（'+esc((SPOKEN.find(l=>l[0]===m.sttLang)||['',''])[1])+'）':''}</div>${esc(m.transcript)}<div class="tools"><button data-act="tl" data-tl="en" data-mid="${id}">翻成英文</button><button data-act="tl" data-tl="zh-TW" data-mid="${id}">翻成中文</button><button data-act="more" data-mid="${id}">其他語言</button><button data-act="copyT" data-mid="${id}">複製</button><button data-act="editT" data-mid="${id}">編輯</button></div></div></div>`;
     if(isB&&busy.type==='stt')h+=`<div class="row you">${av('文','#3b82f6')}<div class="bub"><div class="lbl" id="busyLbl">${esc(progMsg||'準備中…')}</div>${dots}<div class="pbar"><i style="width:${prog}%"></i></div></div></div>`;
     (m.translations||[]).forEach((x,i)=>h+=`<div class="row you">${av(esc(x.tl.slice(0,2).toUpperCase()),'#f59e0b')}<div class="bub"><div class="lbl">${esc(langName(x.tl))}</div>${esc(x.text)}<div class="tools"><button data-act="copyX" data-i="${i}" data-mid="${id}">複製</button><button data-act="rmX" data-i="${i}" data-mid="${id}">移除</button></div></div></div>`);
@@ -437,12 +450,12 @@ $('#msgs').addEventListener('click',async e=>{
   else if(act==='stt')askStt(m);
   else if(act==='tl')translate(m,b.dataset.tl);
   else if(act==='more')moreLang(m);
-  else if(act==='copyT'||act==='copyX'){const txt=act==='copyT'?m.transcript:m.translations[+b.dataset.i].text;try{await navigator.clipboard.writeText(txt);toast('已複製')}catch(err){toast('無法複製')}}
+  else if(act==='copyT'||act==='copyX'){const txt=act==='copyT'?srcText(m):m.translations[+b.dataset.i].text;try{await navigator.clipboard.writeText(txt);toast('已複製')}catch(err){toast('無法複製')}}
   else if(act==='rmX'){m.translations.splice(+b.dataset.i,1);await putRec(cur);renderChat()}
-  else if(act==='editT'){const v=await modal({title:'編輯文字',textarea:m.transcript,btns:[['取消',''],['儲存','ok',1]]});if(v!=null){m.transcript=v.trim();await putRec(cur);renderChat()}}
+  else if(act==='editT'){const v=await modal({title:'編輯文字',textarea:srcText(m),btns:[['取消',''],['儲存','ok',1]]});if(v!=null&&v.trim()){if(m.kind==='text')m.text=v.trim();else m.transcript=v.trim();await putRec(cur);renderChat();renderList()}}
   else if(act==='save')saveMsg(m);
   else if(act==='del'){
-    const ok=await modal({title:'刪除這一段',text:'這一段的檔案、文字和翻譯都會刪除，無法復原。',btns:[['取消',''],['刪除','danger',1]]});if(!ok)return;
+    const ok=await modal({title:'刪除這一段',text:m.kind==='text'?'這則文字和翻譯都會刪除，無法復原。':'這一段的檔案、文字和翻譯都會刪除，無法復原。',btns:[['取消',''],['刪除','danger',1]]});if(!ok)return;
     if(playingMid===m.id){player.pause();playingMid=null}
     cur.msgs=cur.msgs.filter(x=>x!==m);(urlMap[m.id]||[]).forEach(u=>URL.revokeObjectURL(u));delete urlMap[m.id];
     if(!cur.msgs.length){const c=cur;await delRec(c.id);recs=recs.filter(x=>x!==c);leaveChat();toast('已刪除')}
@@ -456,6 +469,17 @@ async function saveMsg(m){
   if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files})}catch(e){}return}
   const urls=urlsOf(m);files.forEach((f,i)=>{const a=document.createElement('a');a.href=urls[i];a.download=f.name;a.click()});
 }
+const noteIn=$('#note');
+noteIn.oninput=()=>{$('#sendB').hidden=!noteIn.value.trim()};
+async function sendNote(){
+  const t=noteIn.value.trim();if(!t||!cur)return;const now=Date.now();
+  cur.msgs.push({id:now.toString(36)+Math.random().toString(36).slice(2,6),kind:'text',text:t,created:now,translations:[]});cur.updated=now;
+  noteIn.value='';$('#sendB').hidden=true;
+  try{await putRec(cur)}catch(e){toast('儲存失敗')}
+  renderChat(true);
+}
+$('#sendB').onclick=sendNote;
+noteIn.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendNote()}};
 $('#cRec').onclick=()=>startRec('audio',cur);$('#cVid').onclick=()=>startRec('video',cur);
 
 /* ---------- 語音轉文字：Whisper 在手機/電腦本機執行，不用 AI token ---------- */
@@ -545,7 +569,7 @@ async function mymemory(text,tl){
 async function translate(m,tl){
   const c=cur;if(!c)return;if(busy){toast('請等目前這段處理完');return}
   busy={mid:m.id,type:'tr'};renderChat();
-  try{let t;try{t=await gtx(m.transcript,tl)}catch(e){t=await mymemory(m.transcript,tl)}
+  try{let t;const src=srcText(m);try{t=await gtx(src,tl)}catch(e){t=await mymemory(src,tl)}
     m.translations=(m.translations||[]).filter(x=>x.tl!==tl);m.translations.push({tl,text:t});await putRec(c);
   }catch(e){modal({title:'翻譯失敗',text:'請確認網路連線後再試。'+e.message})}
   busy=null;if(cur===c)renderChat();
