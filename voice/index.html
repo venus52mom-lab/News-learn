@@ -588,11 +588,26 @@ $('#setBtn').onclick=async()=>{
   const v=await modal({title:'設定',html:`<div class="opt"><label>語音辨識模型（在本機執行，不花 AI token）</label><select id="mSel">
     <option value="Xenova/whisper-tiny">快速（約 40 MB，準確度較低）</option>
     <option value="Xenova/whisper-base">標準（約 80 MB，中英文較準）</option></select></div>
-    <p>所有檔案只存在這支手機的瀏覽器裡，不會上傳。刪除 Safari 網站資料會一併清除，重要的請用右上角分享鍵另存。${esc(used)}</p>`,btns:[['完成','ok']]});
+    <p>所有檔案只存在這支手機的瀏覽器裡，不會上傳。刪除 Safari 網站資料會一併清除，重要的請用每段底下的「存檔」另存。${esc(used)}<br>版本 ${VER}</p>`,btns:[['完成','ok']]});
   // 讀取選單需在關閉前，所以用事件
 };
 document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target.value;saveS();toast('已切換模型')}});
 new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.model;s.dataset.set=1}}).observe($('#sheet'),{childList:true});
+
+/* ---------- 自動更新：有新版就自動載入 ---------- */
+const VER='2026-11-29d';
+async function checkUpdate(){
+  try{
+    const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const m=(await r.text()).match(/const VER='([^']+)'/);
+    if(m&&m[1]!==VER&&!recording&&$('#mask').hidden){
+      const k='rc-upd-'+m[1];if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');
+      location.replace(location.pathname+'?v='+encodeURIComponent(m[1]));
+    }
+  }catch(e){}
+}
+checkUpdate();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 
 /* ---------- 啟動 ---------- */
 (async()=>{
