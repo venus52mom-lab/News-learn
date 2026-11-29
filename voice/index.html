@@ -112,6 +112,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .mtools{display:flex;justify-content:flex-end;gap:14px;margin:-4px 2px 6px;font-size:12px;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.25)}
 .mtools button{font-size:12px;color:#fff;padding:4px 0;font-weight:600}
 .mtools span{padding:4px 0}
+.avt{font-size:17px;font-weight:800;letter-spacing:.03em}
+.photo{display:block;max-width:220px;max-height:46vh;border-radius:16px;cursor:zoom-in}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.94);z-index:50;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#viewer[hidden]{display:none}
+#viewer img{max-width:100%;max-height:100%;object-fit:contain}
 .cnt{color:var(--sub);font-weight:500;font-size:14px}
 
 /* 底部面板、對話框 */
@@ -162,7 +167,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   </div>
   <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" placeholder="搜尋標題或文字內容"></label></div>
   <ul id="list"></ul>
-  <div class="dock"><button class="rbtn" id="recBtn" aria-label="RE"><i></i>RE</button><button class="rbtn" id="vidBtn" aria-label="錄影"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
+  <div class="dock"><button class="rbtn" id="phBtn" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="recBtn" aria-label="RE"><i></i>RE</button><button class="rbtn" id="vidBtn" aria-label="錄影"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
 </section>
 
 <!-- 聊天室 -->
@@ -174,12 +179,14 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <button id="renBtn" aria-label="重新命名"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
   </div>
   <div id="msgs"></div>
-  <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
+  <div class="tb"><input id="note" type="text" placeholder="輸入文字紀錄" enterkeyhint="send" autocomplete="off"><button class="send" id="sendB" aria-label="送出" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="rbtn" id="cPh" aria-label="拍照"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button class="rbtn" id="cRec" aria-label="RE"><i></i>RE</button><button class="rbtn" id="cVid" aria-label="攝影機"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></div>
 </section>
 
 <div class="mask" id="mask" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 <audio id="player" playsinline></audio>
+<input type="file" id="phIn" accept="image/*" multiple hidden>
+<div id="viewer" hidden><img id="vImg" alt=""></div>
 
 <script>
 {
@@ -203,11 +210,17 @@ const saveS=()=>{try{localStorage.setItem('rc-set',JSON.stringify(S))}catch(e){}
 
 /* ---------- IndexedDB ---------- */
 let db;
-const openDB=()=>new Promise((res,rej)=>{const r=indexedDB.open('rec-chat',1);r.onupgradeneeded=()=>r.result.createObjectStore('recs',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
-const tx=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction('recs',mode);const st=t.objectStore('recs');const r=fn(st);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)});
+const openDB=()=>new Promise((res,rej)=>{const r=indexedDB.open('rec-chat',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('recs'))d.createObjectStore('recs',{keyPath:'id'});if(!d.objectStoreNames.contains('media'))d.createObjectStore('media',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=(mode,fn,store='recs')=>new Promise((res,rej)=>{const t=db.transaction(store,mode);const st=t.objectStore(store);const r=fn(st);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)});
 const allRecs=()=>tx('readonly',s=>s.getAll());
 const putRec=r=>tx('readwrite',s=>s.put(r));
 const delRec=id=>tx('readwrite',s=>s.delete(id));
+/* 影音檔另外存，寫入一次就不再改動 */
+const putMedia=(id,blobs)=>tx('readwrite',s=>s.put({id,blobs}),'media');
+const getMedia=id=>tx('readonly',s=>s.get(id),'media');
+const delMedia=id=>tx('readwrite',s=>s.delete(id),'media').catch(()=>{});
+const mediaCache={};
+const delConv=async c=>{for(const m of c.msgs||[])if(m.kind!=='text'){delMedia(m.id);delete mediaCache[m.id]}await delRec(c.id)};
 let recs=[];
 
 /* ---------- 時間格式（LINE 風格）---------- */
@@ -221,7 +234,7 @@ const fmtDur=s=>{s=Math.max(0,Math.round(s));return `${Math.floor(s/60)}:${Strin
 
 /* ---------- 資料：每個對話框有多段（msgs）---------- */
 const msgsOf=c=>c.msgs||[];
-const segsOf=m=>m.segs&&m.segs.length?m.segs:[m.blob];
+const segsOf=m=>mediaCache[m.id]||(m.segs&&m.segs.length?m.segs:m.blob?[m.blob]:[]);
 const okPoster=p=>typeof p==='string'&&p.startsWith('data:image/');
 const lastMsg=c=>msgsOf(c).slice().sort((a,b)=>a.created-b.created).pop();
 const srcText=m=>m.kind==='text'?m.text||'':m.transcript||'';
@@ -236,11 +249,11 @@ function renderList(){
   if(!items.length){L.innerHTML=`<li class="empty"><b>${recs.length?'找不到符合的項目':'還沒有內容'}</b>${recs.length?'換個關鍵字試試':'按右下角 RE 或攝影機開始，<br>每一段都會變成一個對話框'}</li>`;return}
   L.innerHTML=items.map(c=>{
     const ms=msgsOf(c),lm=lastMsg(c)||{},pv=ms.find(m=>okPoster(m.poster));const hasT=ms.some(m=>srcText(m));
-    const prev=srcText(lm)?esc(srcText(lm)):(lm.kind==='video'?'影片 ':'語音訊息 ')+fmtDur(lm.duration||0);
+    const prev=srcText(lm)?esc(srcText(lm)):lm.kind==='image'?'照片':(lm.kind==='video'?'影片 ':'語音訊息 ')+fmtDur(lm.duration||0);
     return `<li class="item" data-id="${esc(c.id)}">
     <div class="acts"><button class="ren">重新命名</button><button class="del">刪除</button></div>
     <div class="fg">
-      <div class="av" style="background:${colorOf(c.id)}${pv?` url('${pv.poster}') center/cover`:''}">${pv?'':(lm.kind==='video'?CAM:lm.kind==='text'?'<b style="font-size:20px">文</b>':MIC)}${hasT?'<span class="tag">文</span>':''}</div>
+      <div class="av" style="background:${colorOf(c.id)}${pv?` url('${pv.poster}') center/cover`:''}">${pv?'':`<b class="avt">${lm.kind==='video'?'RE':lm.kind==='text'?'文':'MI'}</b>`}${hasT?'<span class="tag">文</span>':''}</div>
       <div class="mid"><div class="ttl">${esc(c.title)}${ms.length>1?` <span class="cnt">(${ms.length})</span>`:''}</div><div class="pv">${prev}</div></div>
       <div class="rt"><span class="tm">${fmtTime(c.updated||c.created)}</span>${c.opened?'':'<span class="badge">新</span>'}</div>
     </div></li>`}).join('');
@@ -269,7 +282,7 @@ $('#list').addEventListener('click',async e=>{
   const li=e.target.closest('.item');if(!li)return;const r=recs.find(x=>x.id===li.dataset.id);
   if(e.target.closest('.del')){
     const ok=await modal({title:'刪除',text:`「${r.title}」的檔案、文字和翻譯都會一起刪除，無法復原。`,btns:[['取消',''],['刪除','danger',1]]});
-    if(ok){await delRec(r.id);recs=recs.filter(x=>x!==r);openFg=null;renderList();toast('已刪除')}else closeOpen();
+    if(ok){await delConv(r);recs=recs.filter(x=>x!==r);openFg=null;renderList();toast('已刪除')}else closeOpen();
   }else if(e.target.closest('.ren')){await rename(r);closeOpen()}
 });
 document.querySelectorAll('.pills button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.pills button').forEach(x=>x.classList.toggle('on',x===b));filter=b.dataset.f;renderList()});
@@ -299,10 +312,13 @@ const camOf=f=>navigator.mediaDevices.getUserMedia({video:{facingMode:f,width:{i
 async function startRec(kind='audio',target=null){
   recKind=kind;recTarget=target;recording=false;cancelled=false;
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){modal({title:'無法使用',text:'這個瀏覽器不支援。iPhone 請用 Safari 開啟，並確認網址是 https 開頭。'});return}
-  try{
-    aStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-    if(kind==='video')vStream=await camOf(facing);
-  }catch(e){cleanup();modal({title:kind==='video'?'需要相機和麥克風權限':'需要麥克風權限',text:'請到「設定 › Safari › 相機／麥克風」允許此網站使用，然後再試一次。'});return}
+  player.pause();document.querySelectorAll('#msgs video').forEach(v=>v.pause());
+  const ask=async()=>{const a={echoCancellation:true,noiseSuppression:true};
+    const st=await navigator.mediaDevices.getUserMedia(kind==='video'?{audio:a,video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}}}:{audio:a});
+    aStream=new MediaStream(st.getAudioTracks());vStream=kind==='video'?new MediaStream(st.getVideoTracks()):null};
+  try{try{await ask()}catch(e1){cleanup();await new Promise(r=>setTimeout(r,500));await ask()}}
+  catch(e){cleanup();const denied=e&&(e.name==='NotAllowedError'||e.name==='SecurityError');
+    modal({title:denied?(kind==='video'?'需要相機和麥克風權限':'需要麥克風權限'):'相機或麥克風暫時無法使用',text:denied?'請到「設定 › Safari › 相機／麥克風」允許此網站使用，然後再試一次。':'可能有其他 App 正在使用相機或麥克風，請關掉後再試一次。\n（'+(e&&e.name||'')+' '+(e&&e.message||'')+'）'});return}
   $('#sheet').className='recbar';$('#mask').classList.add('recm');
   $('#sheet').innerHTML=`${kind==='video'?`<div class="pvw"><video id="pv" muted playsinline autoplay></video><button class="flip" id="flipB" aria-label="切換鏡頭">${FLIP}</button></div>`:''}<div class="recrow"><button class="x" id="cancelB" aria-label="取消不儲存">${XICON}</button><span class="dot" id="dot"></span><span class="clock" id="clk">0:00</span><canvas id="meter"></canvas><button class="stop" id="stopB">STOP</button></div>`;
   $('#mask').hidden=false;$('#mask').onclick=null;
@@ -366,8 +382,9 @@ async function stopRec(cancel){
 async function saveRec(end){
   if(cancelled||!segs.length){toast(cancelled?'已取消':'沒有錄到內容');return}
   const blob=segs[0],d=new Date(startT),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  const m={id:uid(),kind:recKind,blob,segs:segs.length>1?segs.slice():null,poster,duration:(end-startT)/1000,created:startT,mime:blob.type,transcript:'',sttLang:'',translations:[]};
+  const m={id:uid(),kind:recKind,nseg:segs.length,poster,duration:(end-startT)/1000,created:startT,mime:blob.type,transcript:'',sttLang:'',translations:[]};
   let c=recTarget&&recs.includes(recTarget)?recTarget:null;
+  try{await putMedia(m.id,segs.slice());mediaCache[m.id]=segs.slice()}catch(e){return modal({title:'儲存失敗',text:'手機空間可能不足：'+e.message})}
   if(c){c.msgs.push(m);c.updated=startT}
   else{c={id:uid(),title:`${recKind==='video'?'VIDEO':'RE'} ${d.getMonth()+1}/${d.getDate()} ${clock(d)}`,created:startT,updated:startT,opened:false,msgs:[m]}}
   try{await putRec(c)}catch(e){if(!recTarget)return modal({title:'儲存失敗',text:'手機空間可能不足：'+e.message});c.msgs.pop();return modal({title:'儲存失敗',text:'手機空間可能不足：'+e.message})}
@@ -382,8 +399,9 @@ let cur=null,busy=null,prog=0,progMsg='',urlMap={},playingMid=null;
 const player=$('#player');
 const urlsOf=m=>urlMap[m.id]||(urlMap[m.id]=segsOf(m).map(b=>URL.createObjectURL(b)));
 const findMsg=id=>cur&&msgsOf(cur).find(m=>m.id===id);
-function openChat(id){
+async function openChat(id){
   cur=recs.find(r=>r.id===id);if(!cur)return;
+  await Promise.all(cur.msgs.filter(m=>m.kind!=='text'&&!mediaCache[m.id]).map(async m=>{try{const x=await getMedia(m.id);if(x&&x.blobs&&x.blobs.length)mediaCache[m.id]=x.blobs}catch(e){}}));
   if(!cur.opened){cur.opened=true;putRec(cur);renderList()}
   $('#cTitle').textContent=cur.title;$('#home').hidden=true;$('#chat').hidden=false;renderChat(true);
 }
@@ -408,6 +426,8 @@ function renderChat(toBottom){
       continue;
     }
     const urls=urlsOf(m);
+    if(!urls.length){h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub">（這段檔案讀不到了）</div></div><div class="mtools"><button data-act="del" data-mid="${id}">刪除</button></div>`;continue}
+    if(m.kind==='image'){h+=`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub vbub"><img class="photo" data-act="view" data-mid="${id}" src="${urls[0]}" alt="照片"></div></div><div class="mtools"><button data-act="save" data-mid="${id}">存檔</button><button data-act="del" data-mid="${id}">刪除</button></div>`;continue}
     h+=m.kind==='video'
       ?`<div class="row me"><div class="meta">${clock(d)}<br>${fmtDur(m.duration)}</div><div class="bub vbub"><video data-vid="${id}" controls playsinline preload="metadata"${okPoster(m.poster)?` poster="${m.poster}"`:''} src="${urls[0]}"></video></div></div>`
       :`<div class="row me"><div class="meta">${clock(d)}</div><div class="bub" data-vm="${id}"><div class="voice"><button class="play" data-act="play" data-mid="${id}">${playingMid===m.id&&!player.paused?PAUSE:PLAY}</button><div class="prog" data-mid="${id}"><div class="wave">${WAVE.map(v=>`<i style="height:${v}%"></i>`).join('')}</div></div><span class="dur">${fmtDur(m.duration)}</span></div></div></div>`;
@@ -446,7 +466,8 @@ player.onplay=player.onpause=paint;
 player.onended=()=>{player.currentTime=0;paint()};
 $('#msgs').addEventListener('click',async e=>{
   const b=e.target.closest('[data-act]');if(!b||!cur)return;const m=findMsg(b.dataset.mid);if(!m)return;const act=b.dataset.act;
-  if(act==='play'){if(playingMid===m.id&&!player.paused)player.pause();else playMsg(m)}
+  if(act==='view'){$('#vImg').src=urlsOf(m)[0];$('#viewer').hidden=false}
+  else if(act==='play'){if(playingMid===m.id&&!player.paused)player.pause();else playMsg(m)}
   else if(act==='stt')askStt(m);
   else if(act==='tl')translate(m,b.dataset.tl);
   else if(act==='more')moreLang(m);
@@ -455,16 +476,17 @@ $('#msgs').addEventListener('click',async e=>{
   else if(act==='editT'){const v=await modal({title:'編輯文字',textarea:srcText(m),btns:[['取消',''],['儲存','ok',1]]});if(v!=null&&v.trim()){if(m.kind==='text')m.text=v.trim();else m.transcript=v.trim();await putRec(cur);renderChat();renderList()}}
   else if(act==='save')saveMsg(m);
   else if(act==='del'){
-    const ok=await modal({title:'刪除這一段',text:m.kind==='text'?'這則文字和翻譯都會刪除，無法復原。':'這一段的檔案、文字和翻譯都會刪除，無法復原。',btns:[['取消',''],['刪除','danger',1]]});if(!ok)return;
+    const ok=m.kind==='text'?true:await modal({title:'刪除這一段',text:m.kind==='image'?'這張照片會刪除，無法復原。':m.kind==='text'?'這則文字和翻譯都會刪除，無法復原。':'這一段的檔案、文字和翻譯都會刪除，無法復原。',btns:[['取消',''],['刪除','danger',1]]});if(!ok)return;
     if(playingMid===m.id){player.pause();playingMid=null}
     cur.msgs=cur.msgs.filter(x=>x!==m);(urlMap[m.id]||[]).forEach(u=>URL.revokeObjectURL(u));delete urlMap[m.id];
-    if(!cur.msgs.length){const c=cur;await delRec(c.id);recs=recs.filter(x=>x!==c);leaveChat();toast('已刪除')}
+    if(m.kind!=='text'){delMedia(m.id);delete mediaCache[m.id]}
+    if(!cur.msgs.length){const c=cur;await delConv(c);recs=recs.filter(x=>x!==c);leaveChat();toast('已刪除')}
     else{cur.updated=Math.max(...cur.msgs.map(x=>x.created));await putRec(cur);renderChat();toast('已刪除')}
   }
 });
 async function saveMsg(m){
-  const isV=m.kind==='video',mime=m.mime||segsOf(m)[0].type||'';const ext=mime.includes('webm')?'webm':mime.includes('ogg')?'ogg':isV?'mp4':'m4a';
-  const d=new Date(m.created),base=`${isV?'VIDEO':'RE'} ${d.getMonth()+1}-${d.getDate()} ${clock(d).replace(':','')}`,list=segsOf(m);
+  const isV=m.kind==='video',mime=m.mime||segsOf(m)[0].type||'';const ext=m.kind==='image'?'jpg':mime.includes('webm')?'webm':mime.includes('ogg')?'ogg':isV?'mp4':'m4a';
+  const d=new Date(m.created),base=`${m.kind==='image'?'PHOTO':isV?'VIDEO':'RE'} ${d.getMonth()+1}-${d.getDate()} ${clock(d).replace(':','')}`,list=segsOf(m);
   const files=list.map((b,i)=>new File([b],`${base}${list.length>1?'-'+(i+1):''}.${ext}`,{type:b.type||mime}));
   if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files})}catch(e){}return}
   const urls=urlsOf(m);files.forEach((f,i)=>{const a=document.createElement('a');a.href=urls[i];a.download=f.name;a.click()});
@@ -480,6 +502,34 @@ async function sendNote(){
 }
 $('#sendB').onclick=sendNote;
 noteIn.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendNote()}};
+/* ---------- 拍照紀錄 ---------- */
+let phTarget=null;
+function pickPhoto(target){phTarget=target;const i=$('#phIn');i.value='';i.click()}
+async function shrink(file){
+  const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('讀不到這張照片'))};im.src=u});
+  const mk=(max,q)=>{const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c};
+  const big=await new Promise(r=>mk(2048,.85).toBlob(r,'image/jpeg',.85));
+  const thumb=mk(240).toDataURL('image/jpeg',.7);
+  return {blob:big||file,thumb};
+}
+$('#phIn').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  let c=phTarget&&recs.includes(phTarget)?phTarget:null;const now=Date.now(),d=new Date(now);
+  if(!c){c={id:now.toString(36)+Math.random().toString(36).slice(2,6),title:`PHOTO ${d.getMonth()+1}/${d.getDate()} ${clock(d)}`,created:now,updated:now,opened:false,msgs:[]}}
+  let n=0;
+  for(const f of files){
+    try{const {blob,thumb}=await shrink(f);const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+      await putMedia(id,[blob]);mediaCache[id]=[blob];
+      c.msgs.push({id,kind:'image',nseg:1,poster:thumb,created:Date.now(),mime:'image/jpeg',translations:[]});n++}
+    catch(err){toast(err.message||'這張照片無法加入')}
+  }
+  if(!n)return;c.updated=Date.now();
+  try{await putRec(c)}catch(err){return modal({title:'儲存失敗',text:'手機空間可能不足：'+err.message})}
+  if(!recs.includes(c))recs.push(c);
+  if(cur===c)renderChat(true);renderList();toast(n>1?`已加入 ${n} 張照片`:'已加入照片');
+};
+$('#phBtn').onclick=()=>pickPhoto(null);$('#cPh').onclick=()=>pickPhoto(cur);
+$('#viewer').onclick=()=>{$('#viewer').hidden=true;$('#vImg').src=''};
 $('#cRec').onclick=()=>startRec('audio',cur);$('#cVid').onclick=()=>startRec('video',cur);
 
 /* ---------- 語音轉文字：Whisper 在手機/電腦本機執行，不用 AI token ---------- */
@@ -595,7 +645,7 @@ document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target
 new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.model;s.dataset.set=1}}).observe($('#sheet'),{childList:true});
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29d';
+const VER='2026-11-29g';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
@@ -611,7 +661,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdat
 
 /* ---------- 啟動 ---------- */
 (async()=>{
-  try{db=await openDB();recs=await allRecs();for(const r of recs){if(!r.msgs){r.msgs=[{id:r.id+'a',kind:r.kind||'audio',blob:r.blob,segs:r.segs||null,poster:r.poster||'',duration:r.duration||0,created:r.created,mime:r.mime||'',transcript:r.transcript||'',sttLang:r.sttLang||'',translations:r.translations||[]}];for(const k of ['kind','blob','segs','poster','duration','mime','transcript','sttLang','translations'])delete r[k];r.updated=r.created;putRec(r)}}for(const r of recs){if(/^錄音 /.test(r.title)){r.title=r.title.replace(/^錄音/,'RE');putRec(r)}else if(/^錄影 /.test(r.title)){r.title=r.title.replace(/^錄影/,'VIDEO');putRec(r)}}navigator.storage?.persist?.()}catch(e){toast('無法使用儲存空間，檔案不會被保存')}
+  try{db=await openDB();recs=await allRecs();for(const r of recs){if(!r.msgs){r.msgs=[{id:r.id+'a',kind:r.kind||'audio',blob:r.blob,segs:r.segs||null,poster:r.poster||'',duration:r.duration||0,created:r.created,mime:r.mime||'',transcript:r.transcript||'',sttLang:r.sttLang||'',translations:r.translations||[]}];for(const k of ['kind','blob','segs','poster','duration','mime','transcript','sttLang','translations'])delete r[k];r.updated=r.created;putRec(r)}}for(const r of recs){let ch=false;for(const m of r.msgs||[]){if(m.blob||m.segs){const bl=m.segs&&m.segs.length?m.segs:[m.blob];try{await putMedia(m.id,bl);mediaCache[m.id]=bl;delete m.blob;delete m.segs;m.nseg=bl.length;ch=true}catch(e){}}}if(ch)await putRec(r)}for(const r of recs){if(/^錄音 /.test(r.title)){r.title=r.title.replace(/^錄音/,'RE');putRec(r)}else if(/^錄影 /.test(r.title)){r.title=r.title.replace(/^錄影/,'VIDEO');putRec(r)}}navigator.storage?.persist?.()}catch(e){toast('無法使用儲存空間，檔案不會被保存')}
   renderList();
 })();
 }
