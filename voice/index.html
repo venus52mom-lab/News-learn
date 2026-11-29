@@ -645,10 +645,20 @@ document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target
 new MutationObserver(()=>{const s=$('#mSel');if(s&&!s.dataset.set){s.value=S.model;s.dataset.set=1}}).observe($('#sheet'),{childList:true});
 
 /* ---------- 鍵盤出現時，讓輸入框留在鍵盤上方 ---------- */
-if(window.visualViewport){const vv=visualViewport;const fit=()=>{const c=$('#chat');c.style.height=vv.height+'px';c.style.top=vv.offsetTop+'px';c.style.bottom='auto';if(document.activeElement===noteIn){const m=$('#msgs');m.scrollTop=m.scrollHeight}};vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit);fit()}
+{const c=$('#chat');
+  const reset=()=>{c.style.height='';c.style.top='';c.style.bottom='';window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0};
+  const fit=()=>{const vv=window.visualViewport;if(!vv||document.activeElement!==noteIn){reset();return}
+    c.style.height=vv.height+'px';c.style.top=vv.offsetTop+'px';c.style.bottom='auto';const m=$('#msgs');m.scrollTop=m.scrollHeight};
+  if(window.visualViewport){visualViewport.addEventListener('resize',fit);visualViewport.addEventListener('scroll',fit)}
+  noteIn.addEventListener('focus',()=>setTimeout(fit,60));
+  $('#msgs').addEventListener('pointerdown',()=>{if(document.activeElement===noteIn)noteIn.blur()});
+  noteIn.addEventListener('blur',()=>{reset();setTimeout(reset,120);setTimeout(reset,400)});
+  window.addEventListener('orientationchange',()=>setTimeout(reset,300));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.activeElement!==noteIn)reset()});
+}
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-11-29h';
+const VER='2026-11-29i';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
