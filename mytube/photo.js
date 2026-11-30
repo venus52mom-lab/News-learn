@@ -5,8 +5,8 @@
 'use strict';
 
 /* ---------------- 工作室下拉選單：影片音樂工作室／照片工作室 ---------------- */
-const STMODES = { vm: '🎬 影片／音樂工作室', ph: '🖼️ 照片工作室', mix: '🎞️ 綜合工作室' };
-const curMode = () => ({ ph: 'ph', mix: 'mix' }[LS.get('stmode')] || 'vm');
+const STMODES = { vm: '🎬 影片／音樂工作室', ph: '🖼️ 照片工作室', mix: '🎞️ 綜合工作室', k: '🎤 歌唱工作室' };
+const curMode = () => ({ ph: 'ph', mix: 'mix', k: 'k' }[LS.get('stmode')] || 'vm');
 const HOME_HINT = {
   ph: '從手機照片匯入，一張一張接起來，加轉場、文字、背景音樂，做成<b>短影片</b>或 <b>PPT 簡報</b>。',
   mix: '<b>影片和照片</b>都可以放進來，排好順序、剪掉不要的部分，加轉場、文字和背景音樂，做成<b>短影片</b>。可以選音樂要蓋過影片聲音、小小聲，還是播影片時不放音樂。',
@@ -14,11 +14,13 @@ const HOME_HINT = {
 function applyStudioMode() {
   const m = curMode();
   $('#stVM').hidden = m !== 'vm';
-  $('#phHome').hidden = m === 'vm';
-  if (m !== 'vm') $('#phHomeHint').innerHTML = HOME_HINT[m];
+  $('#phHome').hidden = m === 'vm' || m === 'k';
+  $('#kHome').hidden = m !== 'k';
+  if (m === 'ph' || m === 'mix') $('#phHomeHint').innerHTML = HOME_HINT[m];
   $('#stModeLbl').textContent = STMODES[m];
   $$('#stMenu [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-  if (m !== 'vm') renderPhHome();
+  if (m === 'ph' || m === 'mix') renderPhHome();
+  if (m === 'k') window.renderKHome?.();
 }
 function openStudioMenu(anchor) {
   const menu = $('#stMenu'), r = anchor.getBoundingClientRect();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-ver="20261130b">
+<html lang="zh-Hant" data-ver="20261130c">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261130b">
+<link rel="stylesheet" href="styles.css?v=20261130c">
 </head>
 <body>
 <div id="app">
@@ -121,6 +121,10 @@
       <p class="hint" style="padding:4px 14px 0">選一個影片或音樂，標出想要的片段（A→B、C→D、E→F…），可以排順序、合在一起。</p>
       <div class="music-list" id="studioList"></div>
     </div>
+      <div id="kHome" hidden>
+        <p class="hint" style="padding:4px 14px 0">選一首歌開始練唱：大字報歌詞、音高線、你的聲音小點點和分數。可以按「去人聲」只留伴奏。<b>建議戴耳機</b>，麥克風才不會收到喇叭的歌聲。</p>
+        <div class="music-list" id="kList"></div>
+      </div>
       <div id="phHome" hidden>
         <p class="hint" style="padding:4px 14px 0" id="phHomeHint">從手機照片匯入，一張一張接起來，加轉場、文字、背景音樂，做成<b>短影片</b>或 <b>PPT 簡報</b>。</p>
         <div style="padding:10px 14px"><button class="pill-btn" id="phNew">＋ 新增作品</button></div>
@@ -297,6 +301,7 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
       <button class="chip-btn" id="bgBtn"><svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H4zM17 14h3v6h-3z"/></svg>背景播放</button>
       <button class="chip-btn" id="pipBtn"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" class="fill"/></svg>子母畫面</button>
       <button class="chip-btn dim" id="lyBtn">📝 歌詞</button>
+      <button class="chip-btn" id="kSingBtn">🎤 唱這首</button>
       <button class="chip-btn" id="addToPlBtn"><svg viewBox="0 0 24 24"><path d="M3 6h12M3 12h12M3 18h8M18 14v8M14 18h8"/></svg>加入清單</button>
       <button class="chip-btn" id="saveDevBtn"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>存到裝置</button>
     </div>
@@ -362,6 +367,7 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   <button data-m="vm">🎬 影片／音樂工作室<small>剪輯影片、音樂片段</small></button>
   <button data-m="ph">🖼️ 照片工作室<small>照片做成短影片或 PPT</small></button>
   <button data-m="mix">🎞️ 綜合工作室<small>影片＋照片＋背景音樂，做成短影片</small></button>
+  <button data-m="k">🎤 歌唱工作室<small>歌詞大字報、音高線、去人聲，練習唱歌</small></button>
 </div>
 <div class="studio ph-editor" id="phEditor" hidden>
   <div class="rd-top">
@@ -399,6 +405,25 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   </div>
   <input type="file" id="phFile" accept="image/*" multiple hidden>
   <input type="file" id="phMusicInput" accept="audio/*,.mp3,.m4a,.aac,.wav" hidden>
+</div>
+<div class="karaoke" id="karaoke" hidden>
+  <div class="k-top">
+    <button class="icon-btn" id="kBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="k-ttl"><b id="kTitle"></b><small id="kTime">00:00 / 00:00</small></div>
+    <button class="icon-btn" id="kMore" aria-label="更多">⋯</button>
+  </div>
+  <div class="k-grade"><i id="kGradeBar"></i><span>D</span><span>C</span><span>B</span><span>A</span><span>S</span><span>SS</span><span>SSS</span><b id="kScore">0</b></div>
+  <canvas id="kPitch"></canvas>
+  <div class="k-lyrics" id="kLyrics"></div>
+  <div class="k-status" id="kStatus"></div>
+  <div class="k-ctl">
+    <button id="kRestart"><span>↺</span>重唱</button>
+    <button id="kVocal"><span>🗣</span>原唱</button>
+    <button id="kPlay" class="k-play" aria-label="播放/暫停"></button>
+    <button id="kMic"><span>🎙</span>麥克風</button>
+    <button id="kEnd"><span>⏻</span>結束</button>
+  </div>
+  <input type="file" id="kLyFile" accept=".lrc,.txt,text/plain" hidden>
 </div>
 <div class="studio" id="studio" hidden>
   <div class="rd-top">
@@ -457,10 +482,11 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   </div>
 </div>
 
-<script src="app.js?v=20261130b"></script>
-<script src="books.js?v=20261130b"></script>
-<script src="lyrics.js?v=20261130b"></script>
-<script src="studio.js?v=20261130b"></script>
-<script src="photo.js?v=20261130b"></script>
+<script src="app.js?v=20261130c"></script>
+<script src="books.js?v=20261130c"></script>
+<script src="lyrics.js?v=20261130c"></script>
+<script src="karaoke.js?v=20261130c"></script>
+<script src="studio.js?v=20261130c"></script>
+<script src="photo.js?v=20261130c"></script>
 </body>
 </html>

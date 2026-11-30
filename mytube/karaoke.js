@@ -1,0 +1,385 @@
+/* =========================================================
+   myTube 歌唱工作室：歌詞大字報＋音高線＋你的聲音（麥克風）小點點＋分數，
+   「去人聲」用左右聲道相減的方式把在正中間的人聲拿掉，只留伴奏（加回低音）
+   ========================================================= */
+'use strict';
+// 整個包起來：裡面的名字（updPlay、loop…）不會跟其他檔案打架
+(() => {
+
+const K = {
+  m: null, el: null, url: '', ctx: null, nodes: null, vocalOff: false, mono: false,
+  notes: [], lo: 48, hi: 72, lines: [], timed: false, cur: -1,
+  mic: null, an: null, buf: null, user: [], raf: 0, lastMic: 0, curMidi: null,
+  hit: 0, tot: 0, lastT: 0,
+};
+const kCv = $('#kPitch'), kCx = kCv.getContext('2d');
+const kPitchKey = id => 'kpitch_' + id;
+const midiOf = f => 69 + 12 * Math.log2(f / 440);
+
+/* ---------- 歌曲清單 ---------- */
+async function renderKHome() {
+  const box = $('#kList'); if (!box) return;
+  const list = S.media.filter(m => m.type === 'audio' || m.type === 'video').sort((a, b) => (a.type === 'audio' ? 0 : 1) - (b.type === 'audio' ? 0 : 1) || b.created - a.created);
+  if (!list.length) { box.innerHTML = '<div class="empty"><div>還沒有歌<br><small>先到「音樂」匯入或下載</small></div></div>'; return; }
+  const lyr = {};
+  await Promise.all(list.map(async m => { const r = await DB.get('kv', lyrKey(m.id)).catch(() => null); lyr[m.id] = r && !r.none; }));
+  box.innerHTML = list.map(m => `<div class="mrow" data-id="${m.id}">
+    <img class="mart" src="${thumbURL(m)}" alt="">
+    <div class="mtext"><div class="mtitle">${esc(m.title)}</div>
+      <div class="msub">${m.type === 'audio' ? '🎵' : '🎬'} ${fmtTime(m.duration)}${lyr[m.id] ? ' · 📝 有歌詞' : ''}</div></div>
+    <button class="pill-btn" data-a="sing">🎤 唱</button></div>`).join('');
+}
+window.renderKHome = renderKHome;
+$('#kList').onclick = e => { const r = e.target.closest('.mrow'); if (r) openKaraoke(r.dataset.id); };
+
+/* ---------- 打開歌唱畫面 ---------- */
+async function openKaraoke(id) {
+  const m = S.media.find(x => x.id === id); if (!m) return;
+  if (typeof audioEl !== 'undefined' && !audioEl.paused) audioEl.pause();     // 先停掉一般播放
+  closeKaraoke(true);
+  K.m = m; K.notes = []; K.lines = []; K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
+  $('#karaoke').hidden = false; document.body.style.overflow = 'hidden';
+  if (!history.state?.kara) history.pushState({ kara: 1 }, '');
+  $('#kTitle').textContent = m.title;
+  setStatus('準備中…');
+  // 播放器：自己的 <audio>，接到 Web Audio 才能做「去人聲」
+  if (!K.ctx) K.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  K.ctx.resume?.().catch(() => {});
+  const blob = await DB.get('blobs', m.id);
+  if (!blob) { setStatus('讀不到這首歌'); return; }
+  K.url = URL.createObjectURL(blob);
+  K.el = new Audio(); K.el.src = K.url; K.el.preload = 'auto'; K.el.playsInline = true;
+  buildGraph();
+  K.el.onended = () => { updPlay(); showResult(); };
+  K.el.onplay = K.el.onpause = updPlay;
+  resize(); updPlay(); updVocal(); updMic();
+  loop();
+  // 歌詞和音高線（第一次要分析，之後存起來）
+  kLoadLyrics(m);
+  analyse(m, blob);
+}
+function closeKaraoke(silent) {
+  cancelAnimationFrame(K.raf);
+  if (K.el) { K.el.pause(); K.el.removeAttribute('src'); K.el.load(); }
+  if (K.url) URL.revokeObjectURL(K.url);
+  K.el = null; K.url = ''; K.nodes = null;
+  stopMic();
+  if (silent) return;
+  $('#karaoke').hidden = true; document.body.style.overflow = '';
+  if (history.state?.kara) history.back();
+  renderKHome();
+}
+$('#kBack').onclick = () => closeKaraoke();
+$('#kEnd').onclick = () => { if (K.tot > 20) showResult(true); else closeKaraoke(); };
+addEventListener('popstate', () => {
+  if ($('#karaoke').hidden || history.state?.kara) return;
+  closeKaraoke(true); $('#karaoke').hidden = true; document.body.style.overflow = ''; renderKHome();
+});
+
+function setStatus(t) { $('#kStatus').textContent = t || ''; $('#kStatus').hidden = !t; }
+
+/* ---------- 去人聲：原唱／伴奏兩條路，切換時淡入淡出 ---------- */
+function buildGraph() {
+  const c = K.ctx, src = c.createMediaElementSource(K.el);
+  const orig = c.createGain(), kar = c.createGain();
+  const sp = c.createChannelSplitter(2), inv = c.createGain(), side = c.createGain();
+  inv.gain.value = -1;
+  sp.connect(side, 0); sp.connect(inv, 1); inv.connect(side);          // 左 − 右：正中間的人聲會互相抵消
+  // 低音（大鼓、貝斯）通常也在中間，用很陡的低通濾波補回來（兩層，不讓人聲漏進來）
+  const bass = c.createBiquadFilter(), bass2 = c.createBiquadFilter();
+  for (const f of [bass, bass2]) { f.type = 'lowpass'; f.frequency.value = 110; f.Q.value = 0.6; }
+  bass.connect(bass2);
+  const boost = c.createGain(); boost.gain.value = 1.35;
+  src.connect(orig); src.connect(sp); src.connect(bass);
+  side.connect(boost); bass2.connect(boost); boost.connect(kar);
+  orig.connect(c.destination); kar.connect(c.destination);
+  orig.gain.value = K.vocalOff ? 0 : 1; kar.gain.value = K.vocalOff ? 1 : 0;
+  K.nodes = { orig, kar };
+}
+function setVocalOff(off) {
+  if (off && K.mono) return toast('這首歌是單聲道，沒辦法去人聲', 3000);
+  K.vocalOff = off; LS.set('kVocalOff', off ? '1' : '0');
+  if (K.nodes) {
+    const t = K.ctx.currentTime;
+    K.nodes.orig.gain.setTargetAtTime(off ? 0 : 1, t, 0.08);
+    K.nodes.kar.gain.setTargetAtTime(off ? 1 : 0, t, 0.08);
+  }
+  updVocal();
+}
+K.vocalOff = LS.get('kVocalOff') === '1';
+function updVocal() { $('#kVocal').innerHTML = K.vocalOff ? '<span>🎼</span>伴奏（去人聲）' : '<span>🗣</span>原唱'; $('#kVocal').classList.toggle('on', K.vocalOff); }
+$('#kVocal').onclick = () => { K.ctx?.resume?.(); setVocalOff(!K.vocalOff); toast(K.vocalOff ? '🎼 已去掉人聲，只留伴奏（效果依歌曲錄音方式不同）' : '🗣 原唱', 2500); };
+
+/* ---------- 播放 ---------- */
+function updPlay() { $('#kPlay').innerHTML = K.el && !K.el.paused ? ICON.pause : ICON.play; }
+$('#kPlay').onclick = () => {
+  if (!K.el) return;
+  K.ctx.resume?.();
+  if (K.el.paused) { K.el.play().catch(() => {}); if (!K.mic && LS.get('kMicOn') !== '0') startMic(); }
+  else K.el.pause();
+};
+$('#kRestart').onclick = () => { if (!K.el) return; K.el.currentTime = 0; K.user = []; K.hit = 0; K.tot = 0; K.lastT = 0; K.el.play().catch(() => {}); };
+
+/* ---------- 麥克風：即時抓你的音高 ---------- */
+async function startMic() {
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    K.mic = st;
+    const s = K.ctx.createMediaStreamSource(st), an = K.ctx.createAnalyser();
+    an.fftSize = 2048; s.connect(an);                // 不接到喇叭，避免回音
+    K.an = an; K.buf = new Float32Array(an.fftSize);
+    LS.set('kMicOn', '1'); updMic();
+  } catch (e) { console.warn(e); toast('沒辦法用麥克風：請在 iPhone「設定」允許 myTube（Safari）使用麥克風', 4500); LS.set('kMicOn', '0'); updMic(); }
+}
+function stopMic() { K.mic?.getTracks().forEach(t => t.stop()); K.mic = null; K.an = null; K.curMidi = null; updMic(); }
+function updMic() { const on = !!K.mic; $('#kMic').classList.toggle('on', on); $('#kMic').innerHTML = `<span>🎙</span>${on ? '麥克風 開' : '麥克風 關'}`; }
+$('#kMic').onclick = () => { K.ctx?.resume?.(); if (K.mic) { stopMic(); LS.set('kMicOn', '0'); } else startMic(); };
+
+// YIN 音高偵測（小而快的版本）
+function yin(buf, sr, minF = 75, maxF = 1100, thr = 0.15) {
+  const maxT = Math.min(Math.floor(sr / minF), (buf.length >> 1) - 2), minT = Math.max(2, Math.floor(sr / maxF));
+  const N = buf.length - maxT - 2; if (N < 32 || maxT <= minT) return null;
+  const d = new Float32Array(maxT + 2);
+  for (let tau = 1; tau <= maxT + 1; tau++) { let s = 0; for (let i = 0; i < N; i++) { const x = buf[i] - buf[i + tau]; s += x * x; } d[tau] = s; }
+  d[0] = 1; let run = 0;
+  for (let tau = 1; tau <= maxT + 1; tau++) { run += d[tau]; d[tau] = run ? d[tau] * tau / run : 1; }    // 先把整條曲線算好
+  let best = -1, gmin = minT;
+  for (let tau = minT; tau <= maxT; tau++) {
+    if (d[tau] < d[gmin]) gmin = tau;
+    if (best < 0 && d[tau] < thr) { while (tau + 1 <= maxT && d[tau + 1] < d[tau]) tau++; best = tau; break; }   // 第一個夠低的谷，走到谷底
+  }
+  if (best < 0) { if (d[gmin] > 0.4) return null; best = gmin; }        // 沒有夠低的：用最低的谷（混音的歌常常這樣）
+  const a = d[best - 1], b = d[best], c = d[best + 1];
+  const den = a + c - 2 * b, shift = den > 0 ? (a - c) / (2 * den) : 0;
+  return { f: sr / (best + Math.max(-0.5, Math.min(0.5, shift))), c: 1 - b };
+}
+function micPitch() {
+  if (!K.an) return null;
+  K.an.getFloatTimeDomainData(K.buf);
+  let rms = 0; for (let i = 0; i < K.buf.length; i++) rms += K.buf[i] * K.buf[i];
+  rms = Math.sqrt(rms / K.buf.length);
+  if (rms < 0.012) return null;                          // 太小聲：當作沒在唱
+  const sr = K.ctx.sampleRate, step = Math.max(1, Math.round(sr / 12000));     // 降到約 12kHz 再算，比較省電
+  const n = Math.floor(K.buf.length / step), ds = new Float32Array(n);
+  for (let i = 0; i < n; i++) ds[i] = K.buf[i * step];
+  const r = yin(ds, sr / step);
+  return r && r.c > 0.7 ? midiOf(r.f) : null;
+}
+
+/* ---------- 音高線：從歌曲裡自動抓主旋律（第一次約幾秒，之後存起來） ---------- */
+async function analyse(m, blob) {
+  const cached = await DB.get('kv', kPitchKey(m.id)).catch(() => null);
+  if (cached?.notes) { setNotes(cached.notes); K.mono = !!cached.mono; if (K.mono && K.vocalOff) setVocalOff(false); setStatus(''); return; }
+  setStatus('🎼 分析旋律中…（第一次需要幾秒）');
+  try {
+    const ab = await blob.arrayBuffer();
+    const dec = await new Promise((res, rej) => { const p = K.ctx.decodeAudioData(ab, res, rej); if (p?.then) p.then(res, rej); });
+    K.mono = dec.numberOfChannels < 2;
+    if (K.mono && K.vocalOff) setVocalOff(false);
+    const SR = 11025, len = Math.ceil(dec.duration * SR);
+    const off = new OfflineAudioContext(1, len, SR);
+    const s = off.createBufferSource(); s.buffer = dec;
+    // 只留人聲的頻段：很陡地去掉低音（貝斯、大鼓會讓音高抓錯）和太高的頻率
+    let node = s;
+    for (const [type, f] of [['highpass', 200], ['highpass', 200], ['highpass', 200], ['lowpass', 1100], ['lowpass', 1100]]) {
+      const b = off.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = 0.7; node.connect(b); node = b;
+    }
+    node.connect(off.destination); s.start();
+    const x = (await off.startRendering()).getChannelData(0);
+    const hop = Math.round(SR * 0.04), win = 768, fr = [];
+    let maxR = 0;
+    const rmsArr = [];
+    for (let i = 0; i + win < x.length; i += hop) { let r = 0; for (let k = 0; k < win; k += 2) r += x[i + k] * x[i + k]; r = Math.sqrt(r / (win / 2)); rmsArr.push(r); if (r > maxR) maxR = r; }
+    const seg = new Float32Array(win);
+    for (let j = 0, i = 0; i + win < x.length; i += hop, j++) {
+      if (j % 300 === 0) { setStatus(`🎼 分析旋律中… ${Math.round(i / x.length * 100)}%`); await new Promise(r => setTimeout(r, 0)); if (K.m !== m) return; }
+      if (rmsArr[j] < maxR * 0.08) { fr.push(null); continue; }
+      seg.set(x.subarray(i, i + win));
+      const r = yin(seg, SR, 90, 1000, 0.12);
+      fr.push(r && r.c > 0.7 ? midiOf(r.f) : null);
+    }
+    // 去雜訊：中位數濾波 → 合成音符（同一個音持續 ≥ 0.16 秒）
+    const med = fr.map((v, i) => { if (v == null) return null; const w = fr.slice(Math.max(0, i - 2), i + 3).filter(z => z != null).sort((a, b) => a - b); return w.length >= 3 ? w[w.length >> 1] : null; });
+    const notes = []; let st = -1, vals = [];
+    const flush = end => { if (st >= 0 && end - st >= 4) { const v = vals.slice().sort((a, b) => a - b)[vals.length >> 1]; notes.push([+(st * 0.04).toFixed(2), +(end * 0.04).toFixed(2), Math.round(v)]); } st = -1; vals = []; };
+    for (let i = 0; i <= med.length; i++) {
+      const v = med[i];
+      if (v == null) { flush(i); continue; }
+      if (st < 0) { st = i; vals = [v]; continue; }
+      const ref = vals.slice().sort((a, b) => a - b)[vals.length >> 1];
+      if (Math.abs(v - ref) > 0.9) { flush(i); st = i; vals = [v]; } else vals.push(v);
+    }
+    await DB.put('kv', { notes, mono: K.mono, at: Date.now() }, kPitchKey(m.id)).catch(() => {});
+    if (K.m === m) { setNotes(notes); setStatus(''); }
+  } catch (e) { console.warn(e); setStatus(''); toast('這首歌沒辦法分析音高，只顯示歌詞', 3000); }
+}
+function setNotes(notes) {
+  K.notes = notes;
+  if (notes.length) {
+    const ms = notes.map(n => n[2]).sort((a, b) => a - b);
+    const lo = ms[Math.floor(ms.length * 0.03)], hi = ms[Math.floor(ms.length * 0.97)];
+    const mid = (lo + hi) / 2, span = Math.max(14, hi - lo + 6);
+    K.lo = mid - span / 2; K.hi = mid + span / 2;
+  }
+}
+function refAt(t) { for (const n of K.notes) { if (n[0] > t) break; if (t < n[1]) return n[2]; } return null; }
+
+/* ---------- 歌詞（共用音樂的歌詞：已存的、網路上找、或自己加） ---------- */
+async function kLoadLyrics(m, opts = {}) {
+  let rec = opts.force ? null : await DB.get('kv', lyrKey(m.id)).catch(() => null);
+  if ((!rec || (rec.none && opts.force)) && navigator.onLine) {
+    if (!rec) setStatus('📝 找歌詞中…');
+    const f = await findLyrics(m.title || m.filename, m.duration, opts.q).catch(() => null);
+    rec = f ? { ...f, at: Date.now() } : { none: true, at: Date.now() };
+    await DB.put('kv', rec, lyrKey(m.id)).catch(() => {});
+    if (opts.force) toast(f ? '✅ 找到歌詞' : '找不到歌詞，可以貼上或從檔案載入', 3000);
+  }
+  if (K.m !== m) return;
+  if (!rec || rec.none) { K.lines = []; renderKLyrics(); if (!$('#kStatus').textContent.startsWith('🎼')) setStatus(''); return; }
+  const { lines, timed } = toLines(rec, m.duration);
+  K.lines = lines.filter(l => l.text); K.timed = timed; K.cur = -1;
+  renderKLyrics();
+  if ($('#kStatus').textContent.startsWith('📝')) setStatus('');
+}
+function renderKLyrics() {
+  const box = $('#kLyrics');
+  if (!K.lines.length) {
+    box.innerHTML = `<div class="k-nolyr">這首歌還沒有歌詞<br><button class="pill-btn" id="kAddLyr">📝 加歌詞</button></div>`;
+    $('#kAddLyr').onclick = kLyricsMenu; return;
+  }
+  box.innerHTML = K.lines.map((l, i) => `<div class="k-line" data-i="${i}">${esc(l.text)}</div>`).join('');
+}
+function kLyricsMenu() {
+  const m = K.m; if (!m) return;
+  openSheet(`<h4>📝 歌詞：${esc(m.title)}</h4>
+    <button class="sheet-item" data-a="again">🔄 重新上網找歌詞</button>
+    <button class="sheet-item" data-a="q">🔎 輸入歌名／歌手再找</button>
+    <button class="sheet-item" data-a="file">📂 從手機檔案載入（.lrc／.txt）</button>
+    <button class="sheet-item" data-a="paste">📋 貼上歌詞</button>
+    <button class="sheet-item" data-a="no">關閉</button>`, a => {
+    if (a === 'again') kLoadLyrics(m, { force: true });
+    if (a === 'q') promptSheet('輸入歌名（可以加歌手）', guesses(m.title).clean, q => q.trim() && kLoadLyrics(m, { force: true, q: q.trim() }));
+    if (a === 'file') { $('#kLyFile').value = ''; $('#kLyFile').click(); }
+    if (a === 'paste') openSheet(`<h4>📋 貼上歌詞</h4><div class="sheet-input"><textarea id="kPaste" rows="8" placeholder="一行一句；有 [00:12.30] 時間的歌詞會跟著亮"></textarea></div><button class="sheet-item" data-a="ok">✅ 使用</button><button class="sheet-item" data-a="no">取消</button>`,
+      x => { if (x === 'ok') kUseText(m, $('#kPaste').value, '自己貼上的'); });
+  });
+}
+async function kUseText(m, txt, src) {
+  if (!String(txt).trim()) return toast('沒有歌詞內容');
+  const timed = /\[\d{1,3}:\d{1,2}/.test(txt);
+  await DB.put('kv', { src, synced: timed ? txt : '', plain: timed ? '' : txt, name: src, at: Date.now() }, lyrKey(m.id));
+  kLoadLyrics(m); toast('✅ 已載入歌詞');
+}
+$('#kLyFile').onchange = async e => { const f = e.target.files[0]; if (!f || !K.m) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } kUseText(K.m, t, f.name); };
+$('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
+  <button class="sheet-item" data-a="lyr">📝 歌詞（重新找／貼上／從檔案）</button>
+  <button class="sheet-item" data-a="re">🎼 重新分析音高線</button>
+  <p class="hint" style="padding:0 20px">「去人聲」是把左右聲道相減，拿掉錄在正中間的人聲；有些歌會殘留一點人聲或回音，單聲道的歌沒辦法去。音高線是從歌曲自動抓的，僅供參考。</p>`, async a => {
+  if (a === 'lyr') kLyricsMenu();
+  if (a === 're' && K.m) { await DB.del('kv', kPitchKey(K.m.id)); K.notes = []; const b = await DB.get('blobs', K.m.id); analyse(K.m, b); }
+});
+
+/* ---------- 每一格畫面：音高線、你的小點點、歌詞、分數 ---------- */
+function resize() {
+  const r = kCv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  kCv.width = Math.round(r.width * d); kCv.height = Math.round(r.height * d);
+}
+addEventListener('resize', () => { if (!$('#karaoke').hidden) resize(); });
+const GRADES = [[0, 'D'], [20, 'C'], [40, 'B'], [60, 'A'], [75, 'S'], [85, 'SS'], [93, 'SSS']];
+function loop() {
+  K.raf = requestAnimationFrame(loop);
+  if (!K.el) return;
+  const t = K.el.currentTime, dur = K.el.duration || K.m?.duration || 0;
+  $('#kTime').textContent = `${fmtTime(t)} / ${fmtTime(dur)}`;
+  // 你的音高（每秒約 20 次）
+  const now = performance.now();
+  if (K.an && now - K.lastMic > 50) {
+    K.lastMic = now;
+    const um = micPitch(), ref = refAt(t);
+    let shown = null;
+    if (um != null) {
+      shown = um;
+      if (ref != null) { const k = Math.round((ref - um) / 12); shown = um + 12 * k; }   // 跟原曲差一個八度也算（男女聲）
+      else { while (shown < K.lo) shown += 12; while (shown > K.hi) shown -= 12; }
+    }
+    K.curMidi = shown;
+    if (!K.el.paused) {
+      K.user.push([t, shown]); if (K.user.length > 400) K.user.shift();
+      if (ref != null && t > K.lastT) { K.tot++; if (shown != null && Math.abs(shown - ref) <= 1.2) K.hit++; }
+      K.lastT = t;
+    }
+  }
+  drawPitch(t);
+  drawLyrics(t);
+  const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
+  $('#kScore').textContent = sc;
+  $('#kGradeBar').style.width = Math.min(100, sc) + '%';
+}
+function drawPitch(t) {
+  const W = kCv.width, H = kCv.height, d = devicePixelRatio || 1;
+  kCx.clearRect(0, 0, W, H);
+  const AHEAD = 5, BEHIND = 1.6, nowX = W * 0.24, pps = (W - nowX) / AHEAD;
+  const y = m => H - 8 * d - (m - K.lo) / (K.hi - K.lo) * (H - 16 * d);
+  // 格線
+  kCx.strokeStyle = 'rgba(255,255,255,.06)'; kCx.lineWidth = 1;
+  for (let m = Math.ceil(K.lo); m <= K.hi; m += 2) { kCx.beginPath(); kCx.moveTo(0, y(m)); kCx.lineTo(W, y(m)); kCx.stroke(); }
+  // 原曲音高
+  const bh = Math.max(5 * d, (H - 16 * d) / (K.hi - K.lo) * 0.7);
+  for (const n of K.notes) {
+    if (n[1] < t - BEHIND) continue; if (n[0] > t + AHEAD) break;
+    const x0 = nowX + (n[0] - t) * pps, x1 = nowX + (n[1] - t) * pps, yy = y(n[2]);
+    const past = n[1] < t, act = n[0] <= t && t < n[1];
+    kCx.fillStyle = act ? 'rgba(255,255,255,.95)' : past ? 'rgba(255,255,255,.25)' : 'rgba(255,255,255,.5)';
+    kCx.beginPath(); kCx.roundRect ? kCx.roundRect(x0, yy - bh / 2, Math.max(2, x1 - x0 - 2 * d), bh, bh / 2) : kCx.rect(x0, yy - bh / 2, x1 - x0, bh); kCx.fill();
+  }
+  // 你唱過的軌跡
+  kCx.strokeStyle = 'rgba(255,90,120,.9)'; kCx.lineWidth = 3 * d; kCx.lineCap = 'round';
+  kCx.beginPath(); let pen = false;
+  for (const [ut, um] of K.user) {
+    if (ut < t - BEHIND || um == null) { pen = false; continue; }
+    const x = nowX + (ut - t) * pps; if (x > nowX) continue;
+    pen ? kCx.lineTo(x, y(um)) : kCx.moveTo(x, y(um)); pen = true;
+  }
+  kCx.stroke();
+  // 現在這一刻的線＋你的小點點
+  kCx.strokeStyle = 'rgba(255,255,255,.25)'; kCx.lineWidth = 1 * d;
+  kCx.beginPath(); kCx.moveTo(nowX, 0); kCx.lineTo(nowX, H); kCx.stroke();
+  if (K.curMidi != null) {
+    const ref = refAt(t), good = ref != null && Math.abs(K.curMidi - ref) <= 1.2;
+    kCx.fillStyle = good ? '#ffd23f' : '#fff';
+    kCx.shadowColor = good ? '#ffb000' : 'rgba(255,255,255,.8)'; kCx.shadowBlur = 14 * d;
+    kCx.beginPath(); kCx.arc(nowX, y(K.curMidi), 8 * d, 0, Math.PI * 2); kCx.fill(); kCx.shadowBlur = 0;
+  }
+  if (!K.notes.length) { kCx.fillStyle = 'rgba(255,255,255,.4)'; kCx.font = `${13 * d}px -apple-system,sans-serif`; kCx.textAlign = 'center'; kCx.fillText(K.mic ? '' : '按播放後會開麥克風，小點點就是你的聲音', W / 2, H / 2); }
+}
+function drawLyrics(t) {
+  if (!K.lines.length) return;
+  let i = -1; for (let k = 0; k < K.lines.length; k++) { if (K.lines[k].t <= t + 0.15) i = k; else break; }
+  const box = $('#kLyrics'), els = box.children;
+  if (i !== K.cur) {
+    if (els[K.cur]) { els[K.cur].classList.remove('cur'); els[K.cur].style.removeProperty('--p'); }
+    K.cur = i;
+    if (els[i]) { els[i].classList.add('cur'); box.scrollTo({ top: els[i].offsetTop - box.clientHeight * 0.18, behavior: 'smooth' }); }
+  }
+  if (els[i]) {    // 唱到哪個字就填色到哪
+    const a = K.lines[i].t, b = K.lines[i + 1]?.t ?? a + 4;
+    const p = Math.max(0, Math.min(1, (t - a) / Math.max(0.5, (b - a) * 0.92)));
+    els[i].style.setProperty('--p', (p * 100).toFixed(1) + '%');
+  }
+}
+function showResult(andClose) {
+  const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
+  const g = GRADES.filter(x => sc >= x[0]).pop()[1];
+  openSheet(`<h4>🎤 唱完了！</h4><div class="k-result"><b>${g}</b><span>${sc} 分</span></div>
+    <p class="hint" style="padding:0 20px;text-align:center">分數是看你唱的音高跟原曲旋律有多接近（差一個八度也算）。</p>
+    <button class="sheet-item" data-a="again">↺ 再唱一次</button><button class="sheet-item" data-a="out">離開</button>`, a => {
+    if (a === 'again') $('#kRestart').click();
+    if (a === 'out' || andClose) closeKaraoke();
+  });
+}
+
+/* 從播放器直接去唱 */
+$('#kSingBtn')?.addEventListener('click', () => { if (P.item) { LS.set('stmode', 'k'); openKaraoke(P.item.id); } });
+
+window.openKaraoke = openKaraoke; window.K = K;
+})();

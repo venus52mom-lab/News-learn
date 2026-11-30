@@ -478,3 +478,33 @@ label.sheet-item{cursor:pointer}
 .player.mini .ly-add{display:none}
 .ly-exit{display:none}
 .lyrics.big .ly-exit{display:flex;position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;z-index:2;width:42px;height:42px;border-radius:50%;align-items:center;justify-content:center;background:rgba(255,255,255,.16);color:#fff;font-size:20px;font-weight:700}
+/* 歌唱工作室 */
+.karaoke{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;color:#fff;background:radial-gradient(120% 80% at 50% 30%,#3b1d6e 0%,#1a1036 55%,#0d0a1f 100%);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.karaoke[hidden]{display:none}
+.karaoke .icon-btn{color:#fff}
+.karaoke .icon-btn svg{stroke:#fff}
+.k-top{display:flex;align-items:center;gap:6px;padding:6px 8px}
+.k-ttl{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column}
+.k-ttl b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k-ttl small{font-size:13px;color:rgba(255,255,255,.6);font-variant-numeric:tabular-nums}
+.k-ttl small::before{content:'●';color:#ff3b5c;margin-right:5px;font-size:10px;vertical-align:1px}
+.k-grade{position:relative;display:grid;grid-template-columns:1fr 1fr 2fr 4fr 1fr 1fr 1fr 34px;height:22px;background:rgba(255,255,255,.08);font-size:11px;font-weight:700;color:rgba(255,255,255,.45);align-items:center}
+.k-grade span{padding-left:6px;border-left:1px solid rgba(255,255,255,.12);position:relative;z-index:1}
+.k-grade i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,rgba(255,59,92,.55),rgba(255,180,0,.6));transition:width .4s}
+.k-grade b{position:relative;z-index:1;text-align:center;color:#fff;font-size:12px}
+#kPitch{width:100%;height:170px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.08)}
+.k-lyrics{flex:1;overflow-y:auto;text-align:center;padding:14vh 16px 30vh;-webkit-mask-image:linear-gradient(transparent,#000 10%,#000 80%,transparent);mask-image:linear-gradient(transparent,#000 10%,#000 80%,transparent)}
+.k-line{font-size:21px;font-weight:700;line-height:1.35;padding:9px 0;color:rgba(255,255,255,.42);transition:font-size .2s}
+.k-line.cur{font-size:28px;color:transparent;background:linear-gradient(90deg,#ffb020 var(--p,0%),#fff var(--p,0%));-webkit-background-clip:text;background-clip:text}
+.k-nolyr{padding:40px 0;color:rgba(255,255,255,.6);font-size:15px;line-height:2.4}
+.k-status{position:absolute;left:50%;top:calc(120px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(0,0,0,.55);padding:6px 14px;border-radius:14px;font-size:13px;white-space:nowrap}
+.k-status[hidden]{display:none}
+.k-ctl{display:flex;align-items:center;justify-content:space-around;padding:8px 6px 12px}
+.k-ctl button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:rgba(255,255,255,.75);min-width:58px}
+.k-ctl button span{font-size:22px;line-height:1}
+.k-ctl button.on{color:#ffd23f}
+.k-ctl .k-play{width:66px;height:66px;border-radius:50%;border:3px solid #fff;justify-content:center}
+.k-ctl .k-play svg{width:30px;height:30px;fill:#fff;stroke:#fff}
+.k-result{display:flex;flex-direction:column;align-items:center;padding:6px 0}
+.k-result b{font-size:54px;background:linear-gradient(180deg,#ffe36b,#ff8a00);-webkit-background-clip:text;background-clip:text;color:transparent;font-style:italic}
+.k-result span{font-size:18px;font-weight:700}
