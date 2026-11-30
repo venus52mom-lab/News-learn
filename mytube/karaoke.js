@@ -11,7 +11,11 @@ const K = {
   notes: [], lo: 48, hi: 72, lines: [], timed: false, cur: -1,
   mic: null, an: null, buf: null, user: [], raf: 0, lastMic: 0, curMidi: null,
   hit: 0, tot: 0, lastT: 0,
+  key: 0, ps: null, wl: null, pairs: [], sugAt: 0, sugKey: null,
 };
+const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = m => NOTE[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+const keyLabel = k => k === 0 ? '原調' : (k > 0 ? `升 ${k}` : `降 ${-k}`) + ' Key';
 const kCv = $('#kPitch'), kCx = kCv.getContext('2d');
 const kPitchKey = id => 'kpitch_' + id;
 const midiOf = f => 69 + 12 * Math.log2(f / 440);
@@ -38,6 +42,7 @@ async function openKaraoke(id) {
   if (typeof audioEl !== 'undefined' && !audioEl.paused) audioEl.pause();     // 先停掉一般播放
   closeKaraoke(true);
   K.m = m; K.notes = []; K.lines = []; K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
+  K.key = +(LS.get('kKey_' + m.id) || 0); K.pairs = []; K.sugAt = -1e9; K.sugKey = null; K.ps = null;
   $('#karaoke').hidden = false; document.body.style.overflow = 'hidden';
   if (!history.state?.kara) history.pushState({ kara: 1 }, '');
   $('#kTitle').textContent = m.title;
@@ -52,7 +57,7 @@ async function openKaraoke(id) {
   buildGraph();
   K.el.onended = () => { updPlay(); showResult(); };
   K.el.onplay = K.el.onpause = updPlay;
-  resize(); updPlay(); updVocal(); updMic();
+  resize(); updPlay(); updVocal(); updMic(); applyKey();
   loop();
   // 歌詞和音高線（第一次要分析，之後存起來）
   kLoadLyrics(m);
@@ -92,9 +97,33 @@ function buildGraph() {
   const boost = c.createGain(); boost.gain.value = 1.35;
   src.connect(orig); src.connect(sp); src.connect(bass);
   side.connect(boost); bass2.connect(boost); boost.connect(kar);
-  orig.connect(c.destination); kar.connect(c.destination);
+  const mix = c.createGain();
+  orig.connect(mix); kar.connect(mix); mix.connect(c.destination);
   orig.gain.value = K.vocalOff ? 0 : 1; kar.gain.value = K.vocalOff ? 1 : 0;
-  K.nodes = { orig, kar };
+  K.nodes = { orig, kar, mix };
+  // 升降 Key：載入變調模組後接在最後面
+  if (!K.wl && c.audioWorklet) K.wl = c.audioWorklet.addModule('pitch-worklet.js').catch(e => { console.warn(e); return 'fail'; });
+  Promise.resolve(K.wl).then(r => {
+    if (r === 'fail' || !c.audioWorklet || K.nodes?.mix !== mix) return;
+    try {
+      const ps = new AudioWorkletNode(c, 'mt-pitch-shift', { outputChannelCount: [2] });
+      mix.disconnect(); mix.connect(ps); ps.connect(c.destination);
+      K.ps = ps; applyKey();
+    } catch (e) { console.warn(e); }
+  });
+}
+function applyKey() {
+  if (K.ps) K.ps.parameters.get('ratio').setValueAtTime(Math.pow(2, K.key / 12), K.ctx.currentTime);
+  $('#kKey').innerHTML = `<span>🎚</span>${K.key === 0 ? 'Key 原調' : (K.key > 0 ? 'Key +' : 'Key ') + K.key}`;
+  $('#kKey').classList.toggle('on', K.key !== 0);
+}
+function setKey(k, quiet) {
+  if (!K.ps && k !== 0) return toast('這台裝置不支援升降 Key（需要較新的 iOS）', 3500);
+  K.key = Math.max(-6, Math.min(6, k));
+  if (K.m) LS.set('kKey_' + K.m.id, String(K.key));
+  K.pairs = []; K.sugKey = null;
+  applyKey();
+  if (!quiet) toast(`🎚 ${keyLabel(K.key)}`, 1500);
 }
 function setVocalOff(off) {
   if (off && K.mono) return toast('這首歌是單聲道，沒辦法去人聲', 3000);
@@ -222,7 +251,7 @@ function setNotes(notes) {
     K.lo = mid - span / 2; K.hi = mid + span / 2;
   }
 }
-function refAt(t) { for (const n of K.notes) { if (n[0] > t) break; if (t < n[1]) return n[2]; } return null; }
+function refAt(t) { for (const n of K.notes) { if (n[0] > t) break; if (t < n[1]) return n[2] + K.key; } return null; }
 
 /* ---------- 歌詞（共用音樂的歌詞：已存的、網路上找、或自己加） ---------- */
 async function kLoadLyrics(m, opts = {}) {
@@ -300,17 +329,18 @@ function loop() {
     if (um != null) {
       shown = um;
       if (ref != null) { const k = Math.round((ref - um) / 12); shown = um + 12 * k; }   // 跟原曲差一個八度也算（男女聲）
-      else { while (shown < K.lo) shown += 12; while (shown > K.hi) shown -= 12; }
+  else { while (shown < K.lo + K.key) shown += 12; while (shown > K.hi + K.key) shown -= 12; }
     }
     K.curMidi = shown;
     if (!K.el.paused) {
       K.user.push([t, shown]); if (K.user.length > 400) K.user.shift();
-      if (ref != null && t > K.lastT) { K.tot++; if (shown != null && Math.abs(shown - ref) <= 1.2) K.hit++; }
+      if (ref != null && t > K.lastT) { K.tot++; if (shown != null && Math.abs(shown - ref) <= 1.2) K.hit++; if (um != null) { K.pairs.push([um, ref]); if (K.pairs.length > 3000) K.pairs.shift(); } }
       K.lastT = t;
     }
   }
   drawPitch(t);
   drawLyrics(t);
+  if (!K.el.paused && now - K.sugAt > 20000 && K.pairs.length >= 160) liveSuggest();
   const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
   $('#kScore').textContent = sc;
   $('#kGradeBar').style.width = Math.min(100, sc) + '%';
@@ -319,15 +349,16 @@ function drawPitch(t) {
   const W = kCv.width, H = kCv.height, d = devicePixelRatio || 1;
   kCx.clearRect(0, 0, W, H);
   const AHEAD = 5, BEHIND = 1.6, nowX = W * 0.24, pps = (W - nowX) / AHEAD;
-  const y = m => H - 8 * d - (m - K.lo) / (K.hi - K.lo) * (H - 16 * d);
+  const lo = K.lo + K.key, hi = K.hi + K.key;           // 升降 Key 時整個音高線一起移，畫面位置不變
+  const y = m => H - 8 * d - (m - lo) / (hi - lo) * (H - 16 * d);
   // 格線
   kCx.strokeStyle = 'rgba(255,255,255,.06)'; kCx.lineWidth = 1;
-  for (let m = Math.ceil(K.lo); m <= K.hi; m += 2) { kCx.beginPath(); kCx.moveTo(0, y(m)); kCx.lineTo(W, y(m)); kCx.stroke(); }
+  for (let m = Math.ceil(lo); m <= hi; m += 2) { kCx.beginPath(); kCx.moveTo(0, y(m)); kCx.lineTo(W, y(m)); kCx.stroke(); }
   // 原曲音高
-  const bh = Math.max(5 * d, (H - 16 * d) / (K.hi - K.lo) * 0.7);
+  const bh = Math.max(5 * d, (H - 16 * d) / (hi - lo) * 0.7);
   for (const n of K.notes) {
     if (n[1] < t - BEHIND) continue; if (n[0] > t + AHEAD) break;
-    const x0 = nowX + (n[0] - t) * pps, x1 = nowX + (n[1] - t) * pps, yy = y(n[2]);
+    const x0 = nowX + (n[0] - t) * pps, x1 = nowX + (n[1] - t) * pps, yy = y(n[2] + K.key);
     const past = n[1] < t, act = n[0] <= t && t < n[1];
     kCx.fillStyle = act ? 'rgba(255,255,255,.95)' : past ? 'rgba(255,255,255,.25)' : 'rgba(255,255,255,.5)';
     kCx.beginPath(); kCx.roundRect ? kCx.roundRect(x0, yy - bh / 2, Math.max(2, x1 - x0 - 2 * d), bh, bh / 2) : kCx.rect(x0, yy - bh / 2, x1 - x0, bh); kCx.fill();
@@ -384,6 +415,117 @@ function showResult(andClose) {
     if (a === 'out' || andClose) closeKaraoke();
   });
 }
+
+/* ---------- 評估你的聲音：適合哪個 Key ---------- */
+const median = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
+// 唱的時候：你的音高跟原曲比，固定偏低／偏高 → 建議升降 Key（差一個八度不算偏）
+function liveSuggest() {
+  K.sugAt = performance.now();
+  const e = K.pairs.slice(-600).map(([u, r]) => { let x = (u - r) % 12; if (x > 6) x -= 12; if (x < -6) x += 12; return x; });
+  const med = median(e), iqr = (() => { const b = e.slice().sort((a, c) => a - c); return b[Math.floor(b.length * 0.75)] - b[Math.floor(b.length * 0.25)]; })();
+  const adv = Math.round(med);
+  if (iqr > 4) return;                                   // 還不穩定，先不建議
+  if (Math.abs(med) < 1.2) {
+    if (K.sugKey !== 0) { K.sugKey = 0; toast(`👍 ${keyLabel(K.key)} 很適合你，音準很好`, 3000); }
+    return;
+  }
+  const target = Math.max(-6, Math.min(6, K.key + adv));
+  if (target === K.key || K.sugKey === target) return;
+  K.sugKey = target;
+  suggestBar(`💡 你唱的${adv < 0 ? '比原曲低' : '比原曲高'}約 ${Math.abs(adv)} 個半音，建議改成「${keyLabel(target)}」`, target);
+}
+function suggestBar(text, key) {
+  $('#kSuggest')?.remove();
+  const b = document.createElement('button');
+  b.id = 'kSuggest'; b.className = 'k-suggest';
+  b.innerHTML = `${esc(text)}<b>按這裡套用</b>`;
+  b.onclick = () => { setKey(key); b.remove(); };
+  $('#karaoke').appendChild(b);
+  setTimeout(() => b.remove(), 12000);
+}
+function songRange() {
+  if (!K.notes.length) return null;
+  const ms = K.notes.map(n => n[2]).sort((a, b) => a - b);
+  return [ms[Math.floor(ms.length * 0.05)], ms[Math.floor(ms.length * 0.95)]];
+}
+// 用你的音域算：這首歌升降幾 Key 最好唱（可以高八度／低八度唱）
+function bestKeyFor(range, song) {
+  const [ulo, uhi] = range, [slo, shi] = song;
+  let best = null;
+  for (let s = -24; s <= 24; s++) {
+    const k = s - 12 * Math.round(s / 12); if (k < -6 || k > 6) continue;
+    const lo = slo + s, hi = shi + s;
+    // 超出音域扣很多分；都唱得到時，越少升降越好；最後才看有沒有在音域正中間
+    const cost = Math.max(0, ulo - lo) * 2 + Math.max(0, hi - uhi) * 2.2 + Math.abs(k) * 0.3 + Math.abs(((ulo + uhi) / 2) - ((lo + hi) / 2)) * 0.03;
+    if (!best || cost < best.cost) best = { k, s, cost, oct: Math.round((s - k) / 12) };
+  }
+  return best;
+}
+function rangeAdvice() {
+  const r = JSON.parse(LS.get('kRange') || 'null'), sr = songRange();
+  if (!r) return '還沒測過你的音域。按「🎤 測我的音域」，App 就能告訴你每首歌最適合的 Key。';
+  if (!sr) return `你的音域：${noteName(r[0])}～${noteName(r[1])}（這首歌的旋律還在分析）`;
+  const b = bestKeyFor(r, sr);
+  K.rangeKey = b.k;
+  return `你的音域：<b>${noteName(r[0])}～${noteName(r[1])}</b><br>這首歌：${noteName(sr[0])}～${noteName(sr[1])}<br>👉 最適合你：<b>${keyLabel(b.k)}</b>${b.oct < 0 ? '（用低八度唱）' : b.oct > 0 ? '（用高八度唱）' : ''}${b.cost > 2 ? '<br>⚠️ 這首歌的音域比你的寬，怎麼調都會有幾個音比較吃力' : ''}`;
+}
+function keySheet() {
+  openSheet(`<h4>🎚 升降 Key（不會變快變慢）</h4>
+    <div class="k-keyrow"><button data-a="dn" data-keep>－</button><b id="kKeyNow">${keyLabel(K.key)}</b><button data-a="up" data-keep>＋</button></div>
+    <p class="hint" style="padding:0 20px;text-align:center">伴奏、原唱和音高線會一起升降。</p>
+    <div class="k-advice" id="kAdvice">${rangeAdvice()}</div>
+    ${K.rangeKey != null && K.rangeKey !== K.key && JSON.parse(LS.get('kRange') || 'null') && songRange() ? `<button class="sheet-item ph-big" data-a="use" data-keep>✅ 套用 ${keyLabel(K.rangeKey)}</button>` : ''}
+    <button class="sheet-item" data-a="test">🎤 測我的音域（約 15 秒）</button>
+    <button class="sheet-item" data-a="reset" data-keep>↺ 回到原調</button>
+    <button class="sheet-item" data-a="no">關閉</button>`, a => {
+    if (a === 'dn' || a === 'up' || a === 'reset' || a === 'use') {
+      setKey(a === 'reset' ? 0 : a === 'use' ? K.rangeKey : K.key + (a === 'up' ? 1 : -1), true);
+      const el = $('#kKeyNow'); if (el) el.textContent = keyLabel(K.key);
+    }
+    if (a === 'test') rangeTest();
+  });
+}
+$('#kKey').onclick = () => keySheet();
+// 測音域：先唱最低的「啊～」，再唱最高的「啊～」
+async function rangeTest() {
+  K.ctx?.resume?.();
+  if (!K.mic) await startMic();
+  if (!K.mic) return;
+  const wasPlaying = K.el && !K.el.paused; K.el?.pause();
+  const got = { lo: [], hi: [] };
+  let phase = 'lo', left = 6, timer = 0, raf = 0;
+  const sh = openSheet(`<h4>🎤 測你的音域</h4>
+    <p class="hint" style="padding:0 20px;text-align:center" id="kRtStep"></p>
+    <div class="k-rt"><b id="kRtNote">—</b><small id="kRtLeft"></small></div>
+    <button class="sheet-item" data-a="stop">取消</button>`, a => { if (a === 'stop') { clearInterval(timer); cancelAnimationFrame(raf); } });
+  const step = () => { $('#kRtStep').innerHTML = phase === 'lo' ? '① 用你<b>舒服的最低音</b>唱「啊～」，一直唱' : '② 再用你<b>舒服的最高音</b>唱「啊～」（不要用假音硬擠）'; };
+  step();
+  const tickRt = () => {
+    const m = micPitch();
+    if (m != null && m > 30 && m < 90) { got[phase].push(m); $('#kRtNote').textContent = noteName(m); }
+    raf = requestAnimationFrame(tickRt);
+  };
+  tickRt();
+  await new Promise(res => {
+    timer = setInterval(() => {
+      left--; const el = $('#kRtLeft'); if (el) el.textContent = `還有 ${left} 秒`;
+      if (left <= 0) {
+        if (phase === 'lo') { phase = 'hi'; left = 6; step(); }
+        else { clearInterval(timer); cancelAnimationFrame(raf); res(); }
+      }
+      if ($('#sheet').hidden) { clearInterval(timer); cancelAnimationFrame(raf); res('cancel'); }
+    }, 1000);
+  });
+  cancelAnimationFrame(raf);
+  if (got.lo.length < 10 || got.hi.length < 10) { sh.close?.(); toast('沒有聽清楚你的聲音，請靠近麥克風、戴耳機再試一次', 4000); return; }
+  const lo = Math.round(median(got.lo.sort((a, b) => a - b).slice(0, Math.ceil(got.lo.length * 0.6))));
+  const hi = Math.round(median(got.hi.sort((a, b) => a - b).slice(Math.floor(got.hi.length * 0.4))));
+  if (hi - lo < 5) { toast('最高音和最低音太接近了，請再試一次：最低音唱低一點、最高音唱高一點', 4500); return; }
+  LS.set('kRange', JSON.stringify([lo, hi]));
+  keySheet();
+  if (wasPlaying) K.el?.play().catch(() => {});
+}
+window.kBestKeyFor = bestKeyFor;
 
 /* 從播放器直接去唱 */
 $('#kSingBtn')?.addEventListener('click', () => { if (P.item) { LS.set('stmode', 'k'); openKaraoke(P.item.id); } });
