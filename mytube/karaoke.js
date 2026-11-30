@@ -155,15 +155,19 @@ $('#kPlay').onclick = () => {
 $('#kRestart').onclick = () => { if (!K.el) return; K.el.currentTime = 0; K.user = []; K.hit = 0; K.tot = 0; K.lastT = 0; K.el.play().catch(() => {}); };
 
 /* ---------- 麥克風：即時抓你的音高 ---------- */
-async function startMic() {
+async function startMic(compat) {
   try {
-    // iPhone：開了「回音消除」會變成通話模式，把音樂壓小聲 → 關掉，並告訴系統是「邊播邊錄」
-    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
-    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    K.mic = st;
-    const s = K.ctx.createMediaStreamSource(st), an = K.ctx.createAnalyser();
-    an.fftSize = 2048; s.connect(an);                // 不接到喇叭，避免回音
+    // 一般模式：關掉回音消除（iPhone 才不會進通話模式把音樂壓小）
+    // 相容模式：這支手機在一般模式收不到聲音時，改回系統預設（音樂可能小聲一點，但一定收得到）
+    try { if (navigator.audioSession) navigator.audioSession.type = compat ? 'auto' : 'play-and-record'; } catch {}
+    const st = await navigator.mediaDevices.getUserMedia({ audio: compat ? { echoCancellation: true } : { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    K.mic = st; K.compat = !!compat;
+    K.ctx.resume?.();
+    const s = K.ctx.createMediaStreamSource(st), pre = K.ctx.createGain(), an = K.ctx.createAnalyser();
+    pre.gain.value = compat ? 1.5 : 4;                // 沒有系統的收音增強時，自己放大
+    an.fftSize = 2048; s.connect(pre); pre.connect(an);   // 不接到喇叭，避免回音
     K.an = an; K.buf = new Float32Array(an.fftSize);
+    K.micRms = 0; K.noise = 0.002; K.deadSince = 0; K.heard = false;
     LS.set('kMicOn', '1'); updMic(); applyVol();
   } catch (e) { console.warn(e); toast('沒辦法用麥克風：請在 iPhone「設定」允許 myTube（Safari）使用麥克風', 4500); LS.set('kMicOn', '0'); updMic(); }
 }
@@ -203,14 +207,28 @@ function yin(buf, sr, minF = 75, maxF = 1100, thr = 0.15) {
 function micPitch() {
   if (!K.an) return null;
   K.an.getFloatTimeDomainData(K.buf);
-  let rms = 0; for (let i = 0; i < K.buf.length; i++) rms += K.buf[i] * K.buf[i];
+  let rms = 0, peak = 0;
+  for (let i = 0; i < K.buf.length; i++) { const v = K.buf[i]; rms += v * v; if (Math.abs(v) > peak) peak = Math.abs(v); }
   rms = Math.sqrt(rms / K.buf.length);
-  if (rms < 0.012) return null;                          // 太小聲：當作沒在唱
+  K.micRms = K.micRms * 0.7 + rms * 0.3;
+  // 環境噪音：慢慢往下追最安靜的程度（門檻跟著環境自動調整）
+  K.noise = rms < K.noise ? K.noise * 0.8 + rms * 0.2 : K.noise * 0.9995 + rms * 0.0005;
+  // 完全沒有訊號（全部是 0）超過 3 秒 → 這支手機在一般模式收不到聲音，自動改相容模式
+  if (peak < 1e-7) {
+    if (!K.deadSince) K.deadSince = performance.now();
+    else if (!K.compat && performance.now() - K.deadSince > 3000 && K.el && !K.el.paused) {
+      K.deadSince = 0; stopMic(); startMic(true);
+      toast('🎙 改用相容模式收音（如果音樂變小聲，可以在「⋯」調大音量）', 4500);
+    }
+    return null;
+  }
+  K.deadSince = 0; K.heard = true;
+  if (rms < Math.max(0.003, Math.min(K.noise * 2.2, 0.02))) return null;          // 比環境噪音大才算有在唱（門檻最多 0.02，小聲唱也收得到）
   const sr = K.ctx.sampleRate, step = Math.max(1, Math.round(sr / 12000));     // 降到約 12kHz 再算，比較省電
   const n = Math.floor(K.buf.length / step), ds = new Float32Array(n);
   for (let i = 0; i < n; i++) ds[i] = K.buf[i * step];
   const r = yin(ds, sr / step);
-  return r && r.c > 0.7 ? midiOf(r.f) : null;
+  return r && r.c > 0.6 ? midiOf(r.f) : null;
 }
 
 /* ---------- 音高線：從歌曲裡自動抓主旋律（第一次約幾秒，之後存起來） ---------- */
@@ -399,6 +417,13 @@ function drawPitch(t) {
     kCx.fillStyle = good ? '#ffd23f' : '#fff';
     kCx.shadowColor = good ? '#ffb000' : 'rgba(255,255,255,.8)'; kCx.shadowBlur = 14 * d;
     kCx.beginPath(); kCx.arc(nowX, y(K.curMidi), 8 * d, 0, Math.PI * 2); kCx.fill(); kCx.shadowBlur = 0;
+  }
+  // 麥克風音量條（左邊）：看得到有沒有收到你的聲音
+  if (K.an) {
+    const lv = Math.min(1, Math.sqrt(K.micRms || 0) * 2.2), mh = H - 20 * d;
+    kCx.fillStyle = 'rgba(255,255,255,.12)'; kCx.fillRect(6 * d, 10 * d, 5 * d, mh);
+    kCx.fillStyle = lv > 0.15 ? '#5cff9d' : 'rgba(255,255,255,.35)'; kCx.fillRect(6 * d, 10 * d + mh * (1 - lv), 5 * d, mh * lv);
+    if (!K.heard && K.el && !K.el.paused) { kCx.fillStyle = 'rgba(255,255,255,.7)'; kCx.font = `${12 * d}px -apple-system,sans-serif`; kCx.textAlign = 'left'; kCx.fillText('🎙 還沒收到聲音…', 16 * d, 20 * d); }
   }
   if (!K.notes.length) { kCx.fillStyle = 'rgba(255,255,255,.4)'; kCx.font = `${13 * d}px -apple-system,sans-serif`; kCx.textAlign = 'center'; kCx.fillText(K.mic ? '' : '按播放後會開麥克風，小點點就是你的聲音', W / 2, H / 2); }
 }
