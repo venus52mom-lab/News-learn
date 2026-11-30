@@ -98,16 +98,21 @@ function buildGraph() {
   src.connect(orig); src.connect(sp); src.connect(bass);
   side.connect(boost); bass2.connect(boost); boost.connect(kar);
   const mix = c.createGain();
-  orig.connect(mix); kar.connect(mix); mix.connect(c.destination);
+  // 最後面：音量（開麥克風時補回來）＋壓縮器（音量拉大也不會爆音）
+  const out = c.createGain(), comp = c.createDynamicsCompressor();
+  comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
+  out.connect(comp); comp.connect(c.destination);
+  orig.connect(mix); kar.connect(mix); mix.connect(out);
   orig.gain.value = K.vocalOff ? 0 : 1; kar.gain.value = K.vocalOff ? 1 : 0;
-  K.nodes = { orig, kar, mix };
+  K.nodes = { orig, kar, mix, out };
+  applyVol();
   // 升降 Key：載入變調模組後接在最後面
   if (!K.wl && c.audioWorklet) K.wl = c.audioWorklet.addModule('pitch-worklet.js').catch(e => { console.warn(e); return 'fail'; });
   Promise.resolve(K.wl).then(r => {
     if (r === 'fail' || !c.audioWorklet || K.nodes?.mix !== mix) return;
     try {
       const ps = new AudioWorkletNode(c, 'mt-pitch-shift', { outputChannelCount: [2] });
-      mix.disconnect(); mix.connect(ps); ps.connect(c.destination);
+      mix.disconnect(); mix.connect(ps); ps.connect(out);
       K.ps = ps; applyKey();
     } catch (e) { console.warn(e); }
   });
@@ -152,15 +157,28 @@ $('#kRestart').onclick = () => { if (!K.el) return; K.el.currentTime = 0; K.user
 /* ---------- 麥克風：即時抓你的音高 ---------- */
 async function startMic() {
   try {
-    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    // iPhone：開了「回音消除」會變成通話模式，把音樂壓小聲 → 關掉，並告訴系統是「邊播邊錄」
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch {}
+    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     K.mic = st;
     const s = K.ctx.createMediaStreamSource(st), an = K.ctx.createAnalyser();
     an.fftSize = 2048; s.connect(an);                // 不接到喇叭，避免回音
     K.an = an; K.buf = new Float32Array(an.fftSize);
-    LS.set('kMicOn', '1'); updMic();
+    LS.set('kMicOn', '1'); updMic(); applyVol();
   } catch (e) { console.warn(e); toast('沒辦法用麥克風：請在 iPhone「設定」允許 myTube（Safari）使用麥克風', 4500); LS.set('kMicOn', '0'); updMic(); }
 }
-function stopMic() { K.mic?.getTracks().forEach(t => t.stop()); K.mic = null; K.an = null; K.curMidi = null; updMic(); }
+function stopMic() {
+  K.mic?.getTracks().forEach(t => t.stop()); K.mic = null; K.an = null; K.curMidi = null; updMic();
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  applyVol();
+}
+// 伴奏音量：開麥克風時 iPhone 可能還是會壓小一點，自動補回來；也可以自己調
+K.vol = +(LS.get('kVol') || 1);
+function applyVol() {
+  const out = K.nodes?.out; if (!out) return;
+  const boost = K.mic && /iPhone|iPad/.test(navigator.userAgent) ? 1.8 : 1;
+  out.gain.setTargetAtTime(K.vol * boost, K.ctx.currentTime, 0.05);
+}
 function updMic() { const on = !!K.mic; $('#kMic').classList.toggle('on', on); $('#kMic').innerHTML = `<span>🎙</span>${on ? '麥克風 開' : '麥克風 關'}`; }
 $('#kMic').onclick = () => { K.ctx?.resume?.(); if (K.mic) { stopMic(); LS.set('kMicOn', '0'); } else startMic(); };
 
@@ -301,6 +319,7 @@ async function kUseText(m, txt, src) {
 }
 $('#kLyFile').onchange = async e => { const f = e.target.files[0]; if (!f || !K.m) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } kUseText(K.m, t, f.name); };
 $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
+  <div class="ph-row" style="padding:4px 20px"><span>🔊 音樂音量</span><input type="range" id="kVolR" min="0.3" max="2" step="0.05" value="${K.vol}" style="flex:1"></div>
   <button class="sheet-item" data-a="lyr">📝 歌詞（重新找／貼上／從檔案）</button>
   <button class="sheet-item" data-a="re">🎼 重新分析音高線</button>
   <p class="hint" style="padding:0 20px">「去人聲」是把左右聲道相減，拿掉錄在正中間的人聲；有些歌會殘留一點人聲或回音，單聲道的歌沒辦法去。音高線是從歌曲自動抓的，僅供參考。</p>`, async a => {
@@ -530,5 +549,6 @@ window.kBestKeyFor = bestKeyFor;
 /* 從播放器直接去唱 */
 $('#kSingBtn')?.addEventListener('click', () => { if (P.item) { LS.set('stmode', 'k'); openKaraoke(P.item.id); } });
 
+document.addEventListener('input', e => { if (e.target.id === 'kVolR') { K.vol = +e.target.value; LS.set('kVol', String(K.vol)); applyVol(); } });
 window.openKaraoke = openKaraoke; window.K = K;
 })();
