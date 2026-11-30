@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261130b">
+<link rel="stylesheet" href="styles.css?v=20261201a">
 </head>
 <body>
 <header class="top">
@@ -40,6 +40,14 @@
   </section>
 
   <section class="page" id="p-add" hidden>
+    <div class="card">
+      <h3>▶️ 貼 YouTube 連結直接唱（不用下載）</h3>
+      <p class="hint">在 YouTube 按「分享 → 複製連結」，回來按下面的大按鈕就會直接點歌。要有網路；唱的時候會播 YouTube 影片，有大字報歌詞和你的聲音小點點。</p>
+      <button class="big-btn" id="ytPaste">📋 貼上剪貼簿的連結並點歌</button>
+      <textarea id="ytUrls" rows="3" placeholder="或自己貼在這裡（可以一次貼很多個，一行一個）"></textarea>
+      <div class="row-btns" style="padding:8px 0 0"><button class="big-btn" id="ytQueue" style="margin:0">🎤 點歌</button><button class="ghost-btn" id="ytAdd" style="white-space:nowrap">只加到歌庫</button></div>
+      <p class="hint">💡 想要沒有原唱的：在 YouTube 搜尋「歌名 KTV 伴奏」，很多連歌詞都有。<br>⚠️ YouTube 的歌<b>不能</b>在 App 裡去人聲、升降 Key、打分數；要這些功能請用下面的匯入或下載。</p>
+    </div>
     <div class="card">
       <h3>📂 匯入手機裡的歌</h3>
       <p class="hint">選「檔案」App 裡的 mp3／m4a／mp4（可以一次選很多首）。歌會存在<b>這支手機裡</b>，不佔網路空間；歌詞會自動上網找。</p>
@@ -101,6 +109,7 @@
   <button class="k-lywho" id="kLyWho" hidden></button>
   <div class="k-next" id="kNext" hidden></div>
   <div class="k-grade"><i id="kGradeBar"></i><span>D</span><span>C</span><span>B</span><span>A</span><span>S</span><span>SS</span><span>SSS</span><b id="kScore">0</b></div>
+  <div class="k-yt" id="kYT" hidden><div id="kYTp"></div></div>
   <div class="k-pitchwrap"><canvas id="kPitch"></canvas><div class="k-combo" id="kCombo"></div></div>
   <div class="k-lyrics" id="kLyrics"></div>
   <div class="k-status" id="kStatus"></div>
@@ -119,11 +128,11 @@
 <div class="sheet" id="sheet" hidden></div>
 <div class="toast" id="toast"></div>
 
-<script src="core.js?v=20261130b"></script>
-<script src="lyrics-core.js?v=20261130b"></script>
-<script src="lyrics-pick.js?v=20261130b"></script>
-<script src="melody.js?v=20261130b"></script>
-<script src="karaoke.js?v=20261130b"></script>
-<script src="app.js?v=20261130b"></script>
+<script src="core.js?v=20261201a"></script>
+<script src="lyrics-core.js?v=20261201a"></script>
+<script src="lyrics-pick.js?v=20261201a"></script>
+<script src="melody.js?v=20261201a"></script>
+<script src="karaoke.js?v=20261201a"></script>
+<script src="app.js?v=20261201a"></script>
 </body>
 </html>

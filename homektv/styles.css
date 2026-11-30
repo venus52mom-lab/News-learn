@@ -168,3 +168,23 @@ main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .lp-pre{padding:6px 8px;font-size:15px}
 .lp-text{margin-top:8px;max-height:42vh;overflow-y:auto;padding:10px;border-radius:10px;background:#f4f4f6;font-size:15px;line-height:1.7;color:#222}
 @media (orientation: landscape) and (max-height:600px){.karaoke .k-lywho{font-size:11px;margin-bottom:1px;padding:1px 10px}}
+
+/* YouTube 歌 */
+.yt-tag{font-style:normal;font-size:11px;font-weight:800;color:#fff;background:#ff0033;border-radius:5px;padding:1px 5px;vertical-align:2px}
+.k-yt{width:100%;aspect-ratio:16/9;flex-shrink:0;background:#000}
+.k-yt[hidden]{display:none}
+.k-yt iframe,.k-yt>div{width:100%;height:100%;border:0;display:block}
+.karaoke.yt .k-grade{display:none}
+.karaoke.yt #kPitch{height:64px}
+.karaoke.yt .k-lyrics{padding-top:4vh}
+.karaoke.yt.noly .k-lyrics,.karaoke.yt.noly .k-lywho{display:none}
+.karaoke.yt.noly .k-yt{flex:1;aspect-ratio:auto}
+@media (orientation: landscape) and (max-height:600px){
+  .karaoke.yt .k-yt{position:absolute;left:0;top:calc(env(safe-area-inset-top) + 40px);bottom:calc(env(safe-area-inset-bottom) + 50px);width:60%;aspect-ratio:auto}
+  .karaoke.yt .k-pitchwrap,.karaoke.yt .k-lyrics,.karaoke.yt .k-lywho,.karaoke.yt .k-next,.karaoke.yt .k-status{margin-left:60%}
+  .karaoke.yt #kPitch{height:16vh}
+  .karaoke.yt .k-line{font-size:2.2vw}
+  .karaoke.yt .k-line.cur{font-size:3vw}
+  .karaoke.yt.noly .k-yt{width:auto;right:0}
+  .karaoke.yt.noly .k-pitchwrap{display:none}
+}

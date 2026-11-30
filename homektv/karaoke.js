@@ -51,6 +51,20 @@ async function openKaraoke(id) {
   // 播放器：自己的 <audio>，接到 Web Audio 才能做「去人聲」
   if (!K.ctx) K.ctx = new (window.AudioContext || window.webkitAudioContext)();
   K.ctx.resume?.().catch(() => {});
+  // YouTube 歌：用 YouTube 官方嵌入播放器（不用下載）
+  K.yt = m.type === 'yt';
+  $('#karaoke').classList.toggle('yt', K.yt); $('#kYT').hidden = !K.yt;
+  $('#karaoke').classList.toggle('noly', K.yt && LS.get('ytHideLy') === '1');
+  if (K.yt) {
+    K.key = 0;
+    setStatus('▶️ 載入 YouTube…');
+    try { await openYT(m); } catch (e) { console.warn(e); setStatus('連不上 YouTube（YouTube 的歌要有網路才能唱）'); return; }
+    if (K.m !== m) return;
+    setStatus('');
+    resize(); updPlay(); updVocal(); updMic(); updKeyBtn();
+    loop(); kLoadLyrics(m);
+    return;
+  }
   const blob = await DB.get('blobs', m.id);
   if (!blob) { setStatus('讀不到這首歌'); return; }
   K.url = URL.createObjectURL(blob);
@@ -64,9 +78,91 @@ async function openKaraoke(id) {
   kLoadLyrics(m);
   analyse(m, blob);
 }
+
+/* ---------- YouTube 播放器（官方 IFrame API）：包成跟 <audio> 一樣的用法，唱歌畫面其他程式不用改 ---------- */
+let ytApi = null;
+function loadYTApi() {
+  if (window.YT && YT.Player) return Promise.resolve();
+  if (ytApi) return ytApi;
+  ytApi = new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); res(); };
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api';
+    sc.onerror = () => { ytApi = null; rej(new Error('YouTube API 載入失敗')); };
+    document.head.appendChild(sc);
+    setTimeout(() => { if (!(window.YT && YT.Player)) { ytApi = null; rej(new Error('YouTube API 逾時')); } }, 20000);
+  });
+  return ytApi;
+}
+function ytShim(p) {
+  // YouTube 回報的時間一跳一跳的，播放中用時鐘補成平滑的，歌詞和音高線才不會卡
+  return {
+    onended: null, onplay: null, onpause: null, _paused: true, _raw: -1, _at: 0,
+    get currentTime() {
+      let raw = 0; try { raw = p.getCurrentTime() || 0; } catch {}
+      const now = performance.now();
+      if (raw !== this._raw) { this._raw = raw; this._at = now; }
+      return this._paused ? raw : raw + Math.min(1, (now - this._at) / 1000);
+    },
+    set currentTime(v) { try { p.seekTo(v, true); } catch {} this._raw = -1; },
+    get duration() { try { return p.getDuration() || 0; } catch { return 0; } },
+    get paused() { return this._paused; },
+    play() { try { p.playVideo(); } catch {} return Promise.resolve(); },
+    pause() { try { p.pauseVideo(); } catch {} },
+    removeAttribute() {}, load() {},
+  };
+}
+function ytState(e) {
+  const el = K.ytEl; if (!el) return;
+  if (e.data === 1) {                 // 播放中
+    el._paused = false; el._raw = -1; el.onplay?.();
+    const m = K.m;
+    if (m && m.type === 'yt') {
+      let ch = false;
+      if (!m.duration && el.duration) { m.duration = el.duration; ch = true; }
+      const t = K.ytp.getVideoData?.().title;
+      if (t && m.ytNoTitle) { const n = typeof splitName === 'function' ? splitName(t) : { title: t, artist: '' }; m.title = n.title; m.artist = n.artist; m.ytNoTitle = false; $('#kTitle').textContent = m.title; ch = true;
+        DB.get('kv', lyrKey(m.id)).then(r => { if (!r || r.none) DB.del('kv', lyrKey(m.id)).then(() => { m.lyr = undefined; kLoadLyrics(m); }); }).catch(() => {}); }
+      if (ch) { DB.put('songs', m, m.id).catch(() => {}); window.onSongInfo?.(m); }
+    }
+  } else if (e.data === 2) { el._paused = true; el.onpause?.(); }
+  else if (e.data === 0) { el._paused = true; el.onended?.(); }
+}
+function ytErr(e) {
+  const c = e.data;
+  const msg = (c === 101 || c === 150 || c === 153) ? '這部影片的主人不允許在別的地方播放 😢 換一個影片試試（例如搜尋「歌名 KTV」）'
+    : c === 100 ? '這部影片已經被刪除或設成私人' : '這部影片播放不了（' + c + '）';
+  setStatus(msg); toast(msg, 5000);
+}
+async function openYT(m) {
+  await loadYTApi();
+  if (!K.ytp) {
+    await new Promise((res, rej) => {
+      const to = setTimeout(() => rej(new Error('YouTube 播放器逾時')), 20000);
+      K.ytp = new YT.Player('kYTp', {
+        width: '100%', height: '100%', videoId: m.vid,
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, fs: 0, controls: 1, iv_load_policy: 3 },
+        events: { onReady: () => { clearTimeout(to); res(); }, onStateChange: ytState, onError: ytErr },
+      });
+    });
+    K.ytEl = ytShim(K.ytp);
+  } else K.ytp.cueVideoById(m.vid);
+  K.el = K.ytEl; K.el._paused = true; K.el._raw = -1;
+  K.el.onended = () => { updPlay(); if (window.onKtvEnded) window.onKtvEnded(); else showResult(); };
+  K.el.onplay = K.el.onpause = updPlay;
+}
+function ytAccompSheet() {
+  const q = (K.m?.artist ? K.m.artist + ' ' : '') + (K.m?.title || '') + ' KTV 伴奏';
+  openSheet(`<h4>🎼 想要沒有原唱的伴奏版？</h4>
+    <p class="hint" style="padding:0 20px">YouTube 的歌沒辦法在 App 裡去掉人聲。很多人有上傳「KTV 伴奏版」，常常連歌詞都有：</p>
+    <button class="sheet-item ph-big" data-a="s">🔎 到 YouTube 找「${esc(q)}」</button>
+    <p class="hint" style="padding:0 20px">找到後按「分享 → 複製連結」，回到居家KTV「＋ 加歌」貼上就好。<br>（匯入的 mp3 歌才可以在 App 裡去人聲、升降 Key、打分數）</p>
+    <button class="sheet-item" data-a="no">關閉</button>`, a => { if (a === 's') window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), '_blank'); });
+}
 function closeKaraoke(silent) {
   cancelAnimationFrame(K.raf);
-  if (K.el) { K.el.pause(); K.el.removeAttribute('src'); K.el.load(); }
+  if (K.el && K.el === K.ytEl) { try { K.ytp.stopVideo(); } catch {} K.ytEl._paused = true; }
+  else if (K.el) { K.el.pause(); K.el.removeAttribute('src'); K.el.load(); }
   if (K.url) URL.revokeObjectURL(K.url);
   K.el = null; K.url = '';
   if (silent) return;                 // 換下一首：麥克風、耳返都不要關
@@ -142,8 +238,8 @@ function setVocalOff(off) {
   updVocal();
 }
 K.vocalOff = LS.get('kVocalOff') === '1';
-function updVocal() { $('#kVocal').innerHTML = K.vocalOff ? '<span>🎼</span>伴奏（去人聲）' : '<span>🗣</span>原唱'; $('#kVocal').classList.toggle('on', K.vocalOff); }
-$('#kVocal').onclick = () => { K.ctx?.resume?.(); setVocalOff(!K.vocalOff); toast(K.vocalOff ? '🎼 已去掉人聲，只留伴奏（效果依歌曲錄音方式不同）' : '🗣 原唱', 2500); };
+function updVocal() { if (K.yt) { $('#kVocal').innerHTML = '<span>🔎</span>找伴奏版'; $('#kVocal').classList.remove('on'); return; } $('#kVocal').innerHTML = K.vocalOff ? '<span>🎼</span>伴奏（去人聲）' : '<span>🗣</span>原唱'; $('#kVocal').classList.toggle('on', K.vocalOff); }
+$('#kVocal').onclick = () => { if (K.yt) return ytAccompSheet(); K.ctx?.resume?.(); setVocalOff(!K.vocalOff); toast(K.vocalOff ? '🎼 已去掉人聲，只留伴奏（效果依歌曲錄音方式不同）' : '🗣 原唱', 2500); };
 
 /* ---------- 播放 ---------- */
 function updPlay() { $('#kPlay').innerHTML = K.el && !K.el.paused ? ICON.pause : ICON.play; }
@@ -357,11 +453,14 @@ $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   <div style="padding:2px 18px 4px"><div class="seg small" id="kMonSeg"><button data-v="off" class="${K.mon === 'off' ? 'active' : ''}">不聽自己</button><button data-v="on" class="${K.mon === 'on' ? 'active' : ''}">聽自己</button><button data-v="echo" class="${K.mon === 'echo' ? 'active' : ''}">聽自己＋KTV 回音</button></div></div>
   <div class="ph-row" style="padding:2px 20px"><span>🎤 我的音量</span><input type="range" id="kMonVolR" min="0" max="2" step="0.05" value="${K.monVol}" style="flex:1"></div>
   <button class="sheet-item" data-a="mict">🎙 麥克風測試（收不到聲音時用）</button>
+  ${K.yt ? `<button class="sheet-item" data-a="hidely">${$('#karaoke').classList.contains('noly') ? '📝 顯示歌詞' : '🙈 隱藏歌詞（影片裡已經有歌詞時，畫面留給影片）'}</button>` : ''}
   <button class="sheet-item" data-a="lyr">📝 換歌詞（上網搜尋自己挑／貼上／從檔案）</button>
   <button class="sheet-item" data-a="re">🎼 重新分析音高線</button>
   <p class="hint" style="padding:0 20px">「去人聲」是把左右聲道相減，拿掉錄在正中間的人聲；有些歌會殘留一點人聲或回音，單聲道的歌沒辦法去。音高線是從歌曲自動抓的，僅供參考。</p>`, async a => {
+  if (a === 'hidely') { const on = !$('#karaoke').classList.contains('noly'); $('#karaoke').classList.toggle('noly', on); LS.set('ytHideLy', on ? '1' : '0'); }
   if (a === 'lyr') kLyricsMenu();
   if (a === 'mict') micTest();
+  if (a === 're' && K.m && K.yt) return toast('YouTube 的歌沒有音高線');
   if (a === 're' && K.m) { await DB.del('kv', kPitchKey(K.m.id)); K.notes = []; K.notesAll = null; const b = await DB.get('blobs', K.m.id); analyse(K.m, b); }
 });
 
@@ -656,7 +755,7 @@ function keySheet() {
     if (a === 'test') rangeTest();
   });
 }
-$('#kKey').onclick = () => keySheet();
+$('#kKey').onclick = () => K.yt ? toast('YouTube 的歌不能升降 Key（從手機匯入的 mp3 歌才可以）', 3500) : keySheet();
 // 測音域：先唱最低的「啊～」，再唱最高的「啊～」
 async function rangeTest() {
   K.ctx?.resume?.();
@@ -740,3 +839,5 @@ document.addEventListener('input', e => {
 });
 window.openKaraoke = openKaraoke; window.closeKaraoke = closeKaraoke; window.kShowResult = showResult; window.K = K; window.kLoadLyrics = kLoadLyrics; window.__kCombo = { comboFeed, judgeNote };
 })();
+
+function updKeyBtn() { try { applyKey(); } catch {} }

@@ -43,7 +43,7 @@ async function renderLib() {
   box.innerHTML = list.map(s => {
     const n = HK.q.indexOf(s.id);
     return `<div class="song" data-id="${s.id}">
-      <div class="s-txt"><b>${esc(s.title)}</b><small>${esc(s.artist || '')}${s.artist ? ' · ' : ''}${fmtTime(s.duration)}${s.lyr === true ? ` · 📝 ${esc(s.lyrName || '有歌詞')}` : s.lyr === false ? ' · 沒找到歌詞' : ''}</small></div>
+      <div class="s-txt"><b>${s.type === 'yt' ? '<i class="yt-tag">▶ YouTube</i> ' : ''}${esc(s.title)}</b><small>${esc(s.artist || '')}${s.artist ? ' · ' : ''}${s.duration ? fmtTime(s.duration) : (s.type === 'yt' ? '要網路' : '')}${s.lyr === true ? ` · 📝 ${esc(s.lyrName || '有歌詞')}` : s.lyr === false ? ' · 沒找到歌詞' : ''}</small></div>
       ${n >= 0 ? `<span class="s-inq">已點 #${n + 1}</span>` : ''}
       <button class="s-add" data-a="add">＋點歌</button>
       <button class="s-more" data-a="more">⋯</button></div>`;
@@ -82,7 +82,7 @@ function songMenu(s) {
       renderLib(); lyricsWorker();
     });
     if (a === 'lyr') songLyrics(s);
-    if (a === 'del') openSheet(`<h4>刪除「${esc(s.title)}」？</h4><p class="hint" style="padding:0 20px">只會從居家KTV 刪除，手機「檔案」App 裡的原始檔不會被刪。</p>
+    if (a === 'del') openSheet(`<h4>刪除「${esc(s.title)}」？</h4><p class="hint" style="padding:0 20px">${s.type === 'yt' ? '只是把這個 YouTube 連結從歌庫拿掉。' : '只會從居家KTV 刪除，手機「檔案」App 裡的原始檔不會被刪。'}</p>
       <button class="sheet-item danger" data-a="y">刪除</button><button class="sheet-item" data-a="n">取消</button>`, async x => {
       if (x !== 'y') return;
       for (const [st, k] of [['songs', s.id], ['blobs', s.id], ['kv', lyrKey(s.id)], ['kv', 'kpitch2_' + s.id]]) await DB.del(st, k).catch(() => {});
@@ -130,7 +130,7 @@ function renderQueue() {
   if (!HK.q.length) { box.innerHTML = '<div class="empty">還沒有點歌<br><small>到「歌庫」按「＋點歌」</small></div>'; return; }
   box.innerHTML = HK.q.map((id, i) => { const s = HK.song(id); return `<div class="song q" data-i="${i}">
     <span class="q-n">${i === 0 ? '▶' : i + 1}</span>
-    <div class="s-txt"><b>${esc(s.title)}</b><small>${esc(s.artist || '')} ${fmtTime(s.duration)}</small></div>
+    <div class="s-txt"><b>${s.type === 'yt' ? '<i class="yt-tag">▶ YT</i> ' : ''}${esc(s.title)}</b><small>${esc(s.artist || '')} ${s.duration ? fmtTime(s.duration) : ''}</small></div>
     <button data-a="top" title="插播">⏫</button><button data-a="up">↑</button><button data-a="down">↓</button><button data-a="rm">✕</button></div>`; }).join('');
 }
 $('#qList').onclick = e => {
@@ -169,9 +169,9 @@ function finishCurrent() { HK.q = HK.q.filter(x => x !== HK.cur); saveQ(); updBa
 window.onKtvEnded = () => {
   const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
   const nid = nextId(); finishCurrent();
-  if (!nid) { HK.cur = null; kShowResult(); return; }
+  if (!nid) { HK.cur = null; if (K.yt) { toast('🎉 待播的歌都唱完了！', 3500); closeKaraoke(); } else kShowResult(); return; }
   const ns = HK.song(nid); let left = 6;
-  const sh = openSheet(`<h4>🎤 唱完了！${sc} 分${K.best ? `　🔥 最高連續 ${K.best}` : ''}</h4>
+  const sh = openSheet(`<h4>🎤 唱完了！${K.yt ? '' : `${sc} 分`}${K.best ? `　🔥 最高連續 ${K.best}` : ''}</h4>
     <p style="text-align:center;font-size:17px;margin:6px 20px">下一首：<b>${esc(ns.title)}</b></p>
     <p class="hint" style="text-align:center" id="nextLeft">${left} 秒後開始</p>
     <button class="sheet-item ph-big" data-a="go">▶ 現在就唱</button>
@@ -250,6 +250,50 @@ async function lyricsWorker(force) {
 }
 
 /* ---------- 加歌：用 a-Shell 下載 YouTube 的歌 ---------- */
+
+/* ---------- YouTube 連結：不用下載，直接用 YouTube 播放器唱 ---------- */
+const ytIds = txt => [...new Set((String(txt).match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/g) || []).map(x => x.slice(-11)))];
+async function ytTitle(vid) {
+  const u = 'https://www.youtube.com/watch?v=' + vid;
+  for (const api of ['https://www.youtube.com/oembed?format=json&url=', 'https://noembed.com/embed?url=']) {
+    try {
+      const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 7000);
+      const r = await fetch(api + encodeURIComponent(u), { signal: ac.signal }); clearTimeout(to);
+      if (!r.ok) continue; const j = await r.json(); if (j && j.title) return j.title;
+    } catch {}
+  }
+  return '';
+}
+async function addYouTube(txt, queue) {
+  const ids = ytIds(txt);
+  if (!ids.length) { toast('沒看到 YouTube 連結，請貼上像 https://youtu.be/xxxx 的網址', 3500); return 0; }
+  toast(`加入 ${ids.length} 首中…`, 2000);
+  let n = 0;
+  for (const vid of ids) {
+    const id = 'yt_' + vid;
+    let s = HK.song(id);
+    if (!s) {
+      const t = await ytTitle(vid);
+      const nm = t ? splitName(t) : { title: 'YouTube 影片 ' + vid, artist: '' };
+      s = { id, type: 'yt', vid, title: nm.title, artist: nm.artist, ytNoTitle: !t, added: Date.now() };
+      await DB.put('songs', s, id); n++;
+    }
+    if (queue) { await loadSongs(); HK.q = HK.q.filter(x => x !== id); HK.q.push(id); saveQ(); }
+  }
+  await loadSongs(); updBadge(); renderLib(); renderQueue(); lyricsWorker();
+  toast(queue ? `✅ 已點 ${ids.length} 首 YouTube 歌，到「待播」按開始唱` : `✅ 加入 ${n || ids.length} 首 YouTube 歌到歌庫`, 3500);
+  return ids.length;
+}
+window.onSongInfo = () => { loadSongs().then(() => { renderLib(); renderQueue(); updNext(); }); };
+$('#ytAdd').onclick = async () => { if (await addYouTube($('#ytUrls').value, false)) $('#ytUrls').value = ''; };
+$('#ytQueue').onclick = async () => { if (await addYouTube($('#ytUrls').value, true)) { $('#ytUrls').value = ''; showTab('queue'); } };
+$('#ytPaste').onclick = async () => {
+  let t = '';
+  try { t = await navigator.clipboard.readText(); } catch {}
+  if (!ytIds(t).length) return toast('剪貼簿裡沒有 YouTube 連結。先在 YouTube 按「分享 → 複製連結」', 3500);
+  if (await addYouTube(t, true)) showTab('queue');
+};
+
 $('#dlGo').onclick = () => {
   const ids = [...new Set(($('#dlUrls').value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/g) || []).map(x => x.slice(-11)))];
   if (!ids.length) return toast('請先貼上 YouTube 網址（可以一次貼很多個）');
