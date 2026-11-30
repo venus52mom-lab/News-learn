@@ -155,24 +155,41 @@ $('#kPlay').onclick = () => {
 $('#kRestart').onclick = () => { if (!K.el) return; K.el.currentTime = 0; K.user = []; K.hit = 0; K.tot = 0; K.lastT = 0; K.el.play().catch(() => {}); };
 
 /* ---------- 麥克風：即時抓你的音高 ---------- */
-async function startMic(compat) {
+async function startMic(compat, reuse) {
+  // 注意：這裡到第一個 await 之前都要在「按下去的當下」執行（iPhone 才讓聲音處理器開始跑）
+  try { if (navigator.audioSession) navigator.audioSession.type = compat ? 'auto' : 'play-and-record'; } catch {}
+  // 麥克風用「自己的」聲音處理器：iPhone 開麥克風會改變取樣率，跟播音樂的共用一個時常常只收到靜音
+  let mc = reuse && K.micCtx && K.micCtx.state !== 'closed' ? K.micCtx : null;   // 自動切換時沒有手指按，沿用已經在跑的
+  if (!mc) {
+    try { K.micCtx?.close(); } catch {}
+    mc = new (window.AudioContext || window.webkitAudioContext)();
+    mc.resume?.().catch(() => {});
+  }
+  K.micCtx = mc;
   try {
     // 一般模式：關掉回音消除（iPhone 才不會進通話模式把音樂壓小）
-    // 相容模式：這支手機在一般模式收不到聲音時，改回系統預設（音樂可能小聲一點，但一定收得到）
-    try { if (navigator.audioSession) navigator.audioSession.type = compat ? 'auto' : 'play-and-record'; } catch {}
+    // 相容模式：一般模式收不到聲音時，改回系統預設（音樂可能小聲一點，但收得到）
     const st = await navigator.mediaDevices.getUserMedia({ audio: compat ? { echoCancellation: true } : { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (K.micCtx !== mc) { st.getTracks().forEach(t => t.stop()); return; }
     K.mic = st; K.compat = !!compat;
-    K.ctx.resume?.();
-    const s = K.ctx.createMediaStreamSource(st), pre = K.ctx.createGain(), an = K.ctx.createAnalyser();
+    K.micInfo = { ...st.getAudioTracks()[0]?.getSettings?.() };
+    if (mc.state !== 'running') await mc.resume().catch(() => {});
+    const s = mc.createMediaStreamSource(st), pre = mc.createGain(), an = mc.createAnalyser();
     pre.gain.value = compat ? 1.5 : 4;                // 沒有系統的收音增強時，自己放大
     an.fftSize = 2048; s.connect(pre); pre.connect(an);   // 不接到喇叭，避免回音
     K.an = an; K.buf = new Float32Array(an.fftSize);
     K.micRms = 0; K.noise = 0.002; K.deadSince = 0; K.heard = false;
     LS.set('kMicOn', '1'); updMic(); applyVol();
-  } catch (e) { console.warn(e); toast('沒辦法用麥克風：請在 iPhone「設定」允許 myTube（Safari）使用麥克風', 4500); LS.set('kMicOn', '0'); updMic(); }
+    K.ctx?.resume?.();
+  } catch (e) {
+    console.warn(e); try { mc.close(); } catch {} K.micCtx = null;
+    toast('沒辦法用麥克風：請在 iPhone「設定」→ Safari →「麥克風」選「允許」，或在網址列左邊「大小」選單允許麥克風', 5000);
+    LS.set('kMicOn', '0'); updMic();
+  }
 }
 function stopMic() {
   K.mic?.getTracks().forEach(t => t.stop()); K.mic = null; K.an = null; K.curMidi = null; updMic();
+  try { K.micCtx?.close(); } catch {} K.micCtx = null;
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   applyVol();
 }
@@ -217,14 +234,16 @@ function micPitch() {
   if (peak < 1e-7) {
     if (!K.deadSince) K.deadSince = performance.now();
     else if (!K.compat && performance.now() - K.deadSince > 3000 && K.el && !K.el.paused) {
-      K.deadSince = 0; stopMic(); startMic(true);
+      K.deadSince = 0;
+      K.mic?.getTracks().forEach(t => t.stop()); K.mic = null; K.an = null;     // 只換麥克風，不關聲音處理器
+      startMic(true, true);
       toast('🎙 改用相容模式收音（如果音樂變小聲，可以在「⋯」調大音量）', 4500);
     }
     return null;
   }
   K.deadSince = 0; K.heard = true;
   if (rms < Math.max(0.003, Math.min(K.noise * 2.2, 0.02))) return null;          // 比環境噪音大才算有在唱（門檻最多 0.02，小聲唱也收得到）
-  const sr = K.ctx.sampleRate, step = Math.max(1, Math.round(sr / 12000));     // 降到約 12kHz 再算，比較省電
+  const sr = (K.micCtx || K.ctx).sampleRate, step = Math.max(1, Math.round(sr / 12000));     // 降到約 12kHz 再算，比較省電
   const n = Math.floor(K.buf.length / step), ds = new Float32Array(n);
   for (let i = 0; i < n; i++) ds[i] = K.buf[i * step];
   const r = yin(ds, sr / step);
@@ -338,10 +357,12 @@ async function kUseText(m, txt, src) {
 $('#kLyFile').onchange = async e => { const f = e.target.files[0]; if (!f || !K.m) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } kUseText(K.m, t, f.name); };
 $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   <div class="ph-row" style="padding:4px 20px"><span>🔊 音樂音量</span><input type="range" id="kVolR" min="0.3" max="2" step="0.05" value="${K.vol}" style="flex:1"></div>
+  <button class="sheet-item" data-a="mict">🎙 麥克風測試（收不到聲音時用）</button>
   <button class="sheet-item" data-a="lyr">📝 歌詞（重新找／貼上／從檔案）</button>
   <button class="sheet-item" data-a="re">🎼 重新分析音高線</button>
   <p class="hint" style="padding:0 20px">「去人聲」是把左右聲道相減，拿掉錄在正中間的人聲；有些歌會殘留一點人聲或回音，單聲道的歌沒辦法去。音高線是從歌曲自動抓的，僅供參考。</p>`, async a => {
   if (a === 'lyr') kLyricsMenu();
+  if (a === 'mict') micTest();
   if (a === 're' && K.m) { await DB.del('kv', kPitchKey(K.m.id)); K.notes = []; const b = await DB.get('blobs', K.m.id); analyse(K.m, b); }
 });
 
@@ -570,6 +591,39 @@ async function rangeTest() {
   if (wasPlaying) K.el?.play().catch(() => {});
 }
 window.kBestKeyFor = bestKeyFor;
+// 麥克風測試：即時顯示收音音量、聽到的音、各種設定（有問題時截圖就知道卡在哪）
+async function micTest() {
+  if (!K.mic) await startMic();
+  let raf = 0;
+  openSheet(`<h4>🎙 麥克風測試</h4>
+    <p class="hint" style="padding:0 20px;text-align:center">對著手機唱「啊～」，下面的綠條會跳、會顯示你唱的音。</p>
+    <div class="k-mt"><div class="k-mtbar"><i id="kMtLv"></i></div><b id="kMtNote">—</b></div>
+    <pre class="k-mtinfo" id="kMtInfo"></pre>
+    <button class="sheet-item" data-a="compat" data-keep>🔁 改用相容模式再試</button>
+    <button class="sheet-item" data-a="no">關閉</button>`, a => {
+    if (a === 'compat') { stopMic(); startMic(true); }
+    if (a === 'no') cancelAnimationFrame(raf);
+  });
+  let last = 0, peakSeen = 0;
+  const tick = () => {
+    if ($('#sheet').hidden) return;
+    raf = requestAnimationFrame(tick);
+    const now = performance.now(); if (now - last < 60) return; last = now;
+    const m = micPitch();
+    const lv = Math.min(1, Math.sqrt(K.micRms || 0) * 2.2); peakSeen = Math.max(peakSeen, K.micRms || 0);
+    const bar = $('#kMtLv'); if (bar) bar.style.width = (lv * 100) + '%';
+    const nt = $('#kMtNote'); if (nt && m != null) nt.textContent = noteName(m);
+    const info = $('#kMtInfo');
+    if (info) info.textContent = [
+      `版本：${APP_VER}`, `麥克風：${K.mic ? '開' : '關'}　模式：${K.compat ? '相容' : '一般'}`,
+      `聲音處理器：${K.micCtx?.state || '-'}　${K.micCtx?.sampleRate || '-'} Hz（音樂 ${K.ctx?.sampleRate || '-'} Hz）`,
+      `麥克風設定：${K.micInfo?.sampleRate || '?'} Hz　回音消除 ${K.micInfo?.echoCancellation ?? '?'}`,
+      `收音音量：${(K.micRms || 0).toFixed(4)}（最大 ${peakSeen.toFixed(4)}）　噪音 ${(K.noise || 0).toFixed(4)}`,
+      `有收到聲音：${K.heard ? '是' : '否'}`,
+    ].join('\n');
+  };
+  tick();
+}
 
 /* 從播放器直接去唱 */
 $('#kSingBtn')?.addEventListener('click', () => { if (P.item) { LS.set('stmode', 'k'); openKaraoke(P.item.id); } });

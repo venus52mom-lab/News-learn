@@ -526,3 +526,8 @@ label.sheet-item{cursor:pointer}
 .k-rt{display:flex;flex-direction:column;align-items:center;padding:10px 0}
 .k-rt b{font-size:46px}
 .k-rt small{color:var(--text2)}
+.k-mt{display:flex;align-items:center;gap:14px;padding:10px 20px}
+.k-mtbar{flex:1;height:14px;border-radius:7px;background:var(--chip);overflow:hidden}
+.k-mtbar i{display:block;height:100%;width:0;background:#34c759;transition:width .06s}
+.k-mt b{font-size:30px;min-width:64px;text-align:center}
+.k-mtinfo{margin:4px 16px;padding:10px;border-radius:10px;background:var(--chip);font-size:11.5px;line-height:1.5;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace}
