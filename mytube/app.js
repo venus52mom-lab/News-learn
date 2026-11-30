@@ -4,7 +4,7 @@
 'use strict';
 
 /* ---------- 版本檢查：網頁和程式如果新舊混在一起（畫面會亂、按鈕沒反應），自動清掉舊的重新載入 ---------- */
-const APP_VER = '20261130k';
+const APP_VER = '20261130l';
 (function selfHeal() {
   const pageVer = document.documentElement.dataset.ver;
   if (pageVer === APP_VER) { try { sessionStorage.removeItem('mytube_heal'); } catch {} return; }
@@ -24,25 +24,33 @@ function appBusy() {
     // TTS／audioEl／PH 是其他檔案的 const，不在 window 上，要用 typeof 檢查
     return (typeof TTS !== 'undefined' && TTS.on) || (typeof audioEl !== 'undefined' && !audioEl.paused) || (typeof PH !== 'undefined' && PH.busy) ||
       !document.getElementById('sheet').hidden || !document.getElementById('studio').hidden || !document.getElementById('phEditor').hidden ||
-      !document.getElementById('reader').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+      !document.getElementById('reader').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') ||
+      !document.getElementById('karaoke').hidden || (typeof K !== 'undefined' && (K.mic || (K.el && !K.el.paused))) ||
+      [...document.querySelectorAll('audio,video')].some(m => !m.paused);          // 歌唱工作室、任何正在播的聲音都算「正在用」
   } catch { return false; }
 }
-async function checkUpdate() {
+let updHiddenAt = 0;
+async function checkUpdate(soft) {
   if (!navigator.onLine) return;
   try {
     const t = await (await fetch('index.html?u=' + Date.now(), { cache: 'no-store' })).text();
     const v = (t.match(/data-ver="([^"]+)"/) || [])[1];
     if (!v || v === APP_VER) return;
-    if (!appBusy()) { location.replace(location.pathname + '?r=' + Date.now()); return; }
+    if (!soft && !appBusy()) { location.replace(location.pathname + '?r=' + Date.now()); return; }
     if (updWaiting) return;
     updWaiting = true;
     const bar = document.createElement('button');
-    bar.className = 'upd-bar'; bar.textContent = '🔄 myTube 有新版本，按這裡更新';
+    bar.className = 'upd-bar'; bar.textContent = '🔄 有新版本・按這裡更新';
     bar.onclick = () => location.replace(location.pathname + '?r=' + Date.now());
     document.body.appendChild(bar);
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkUpdate, 1200); });
+// 只有真的離開 App 30 秒以上才自動換新版；跳出權限詢問（麥克風等）或切出去一下下，只顯示更新提示，不重新載入
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { updHiddenAt = Date.now(); return; }
+  const away = updHiddenAt ? Date.now() - updHiddenAt : 0;
+  setTimeout(() => checkUpdate(away < 30000), 1200);
+});
 setTimeout(checkUpdate, 5000);
 
 const $ = (s, r = document) => r.querySelector(s);
