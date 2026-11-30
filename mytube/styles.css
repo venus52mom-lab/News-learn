@@ -473,3 +473,6 @@ label.sheet-item{cursor:pointer}
 .ly-ctl{order:3;justify-content:center;padding:4px 10px 10px}
 .ly-note{order:2}
 .lyrics.big .ly-ctl{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.ly-add{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:3;padding:8px 16px;border-radius:18px;background:rgba(0,0,0,.6);color:#fff;font-size:14px;font-weight:700;border:1px solid rgba(255,255,255,.35)}
+.ly-add[hidden]{display:none}
+.player.mini .ly-add{display:none}

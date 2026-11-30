@@ -7,6 +7,15 @@
 const LY = { id: null, rec: null, lines: [], cur: -1, raf: 0, showTrans: LS.get('lyrTrans') !== '0', big: false, req: 0 };
 const lyrKey = id => 'lyr_' + id;
 const lyBox = $('#lyrics'), lyList = $('#lyList');
+// 歌詞按鈕永遠顯示目前狀態，讓人知道有沒有找到、去哪裡載入
+function lyState(st) {
+  const btn = $('#lyBtn');
+  const T = { busy: '📝 找歌詞中…', ok: '📝 歌詞', none: '📝 沒找到歌詞・自己載入', off: '📝 沒網路・自己載入歌詞' };
+  btn.textContent = T[st] || T.ok;
+  btn.classList.toggle('dim', st === 'busy');
+  $('#lyAdd').hidden = !(st === 'none' || st === 'off') || P.item?.type !== 'audio';
+}
+$('#lyAdd').onclick = e => { e.stopPropagation(); lyricsMenu(); };
 
 /* ---------- 歌名整理：YouTube 標題常有「(Official MV)」「【中字】」之類 ---------- */
 function cleanTitle(t) {
@@ -176,8 +185,8 @@ async function applyRec(m, rec) {
   LY.rec = rec;
   const { lines, timed } = toLines(rec, m.duration);
   LY.lines = lines; LY.timed = timed;
-  $('#lyBtn').classList.toggle('dim', !lines.length);
-  if (!lines.length) { showLyrics(false); return; }
+  if (!lines.length) { showLyrics(false); lyState('none'); return; }
+  lyState('ok');
   render();
   showLyrics(m.type === 'audio' || !lyBox.hidden);
   if (LY.showTrans || !rec.trans) {
@@ -188,11 +197,11 @@ async function applyRec(m, rec) {
 async function loadLyrics(m, opts = {}) {
   const req = ++LY.req;
   LY.id = m.id; LY.lines = []; LY.rec = null; lyList.innerHTML = '';
-  showLyrics(false); $('#lyBtn').classList.add('dim');
+  showLyrics(false); lyState('busy');
   let rec = opts.force ? null : await DB.get('kv', lyrKey(m.id)).catch(() => null);
-  if (rec?.none && !opts.force && Date.now() - rec.at < 7 * 864e5) return;     // 一週內找過找不到，就先不再找
+  if (rec?.none && !opts.force && Date.now() - rec.at < 7 * 864e5) return lyState('none');     // 一週內找過找不到，就先不再找
   if (!rec || rec.none) {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine) return lyState('off');
     if (opts.force) toast('搜尋歌詞中…', 20000);
     const found = await findLyrics(m.title || m.filename, m.duration, opts.q).catch(() => null);
     if (req !== LY.req) return;
@@ -200,7 +209,8 @@ async function loadLyrics(m, opts = {}) {
     await DB.put('kv', rec, lyrKey(m.id)).catch(() => {});
     if (opts.force) toast(found ? `✅ 找到歌詞（${found.src}）` : '找不到這首歌的歌詞，可以自己載入或貼上', 3500);
   }
-  if (rec.none || req !== LY.req) return;
+  if (req !== LY.req) return;
+  if (rec.none) return lyState('none');
   applyRec(m, rec);
 }
 
@@ -222,7 +232,7 @@ function lyricsMenu() {
     if (a === 'q') promptSheet('輸入歌名（可以加歌手，例如：周杰倫 晴天）', guesses(m.title).clean, q => { if (q.trim()) loadLyrics(m, { force: true, q: q.trim() }); });
     if (a === 'file') { const i = $('#lyFile'); i.value = ''; i.click(); }
     if (a === 'paste') pasteSheet(m);
-    if (a === 'del') { DB.put('kv', { none: true, at: Date.now() + 3650 * 864e5 }, lyrKey(m.id)); LY.lines = []; showLyrics(false); $('#lyBtn').classList.add('dim'); toast('已移除歌詞'); }
+    if (a === 'del') { DB.put('kv', { none: true, at: Date.now() + 3650 * 864e5 }, lyrKey(m.id)); LY.lines = []; showLyrics(false); lyState('none'); toast('已移除歌詞'); }
   });
 }
 function pasteSheet(m) {
@@ -256,7 +266,6 @@ let lastId = null;
 audioEl.addEventListener('loadstart', () => {
   const m = P.item; if (!m || m.id === lastId) return;
   lastId = m.id;
-  $('#lyBtn').hidden = false;
   loadLyrics(m);
 });
 audioEl.addEventListener('seeked', () => tick(true));
