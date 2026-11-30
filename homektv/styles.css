@@ -188,3 +188,15 @@ main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
   .karaoke.yt.noly .k-yt{width:auto;right:0}
   .karaoke.yt.noly .k-pitchwrap{display:none}
 }
+
+/* YouTube 歌的音高線 */
+.k-pitchwrap{position:relative}
+.k-ytpitch{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;padding:7px 14px;border-radius:18px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:13px}
+.k-ytpitch b{color:#ffd84d;margin-left:4px}
+.karaoke.yt.haspitch .k-grade{display:grid}
+.karaoke.yt.haspitch #kPitch{height:110px}
+.karaoke.yt .k-lywho{position:relative;z-index:2;margin-bottom:6px}
+@media (orientation: landscape) and (max-height:600px){
+  .karaoke.yt.haspitch .k-grade{margin-left:60%}
+  .karaoke.yt.haspitch #kPitch{height:22vh}
+}

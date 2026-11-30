@@ -42,6 +42,7 @@ async function openKaraoke(id) {
   const m = HK.song(id); if (!m) return;
   if (typeof audioEl !== 'undefined' && !audioEl.paused) audioEl.pause();     // 先停掉一般播放
   closeKaraoke(true);
+  $('#kSuggest')?.remove();
   K.m = m; K.notes = []; K.notesAll = null; K.lines = []; K.best = 0; resetCombo(); K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
   K.key = +(LS.get('kKey_' + m.id) || 0); K.pairs = []; K.sugAt = -1e9; K.sugKey = null;
   $('#karaoke').hidden = false; document.body.style.overflow = 'hidden';
@@ -62,7 +63,7 @@ async function openKaraoke(id) {
     if (K.m !== m) return;
     setStatus('');
     resize(); updPlay(); updVocal(); updMic(); updKeyBtn();
-    loop(); kLoadLyrics(m);
+    loop(); kLoadLyrics(m); ytPitchLoad(m);
     return;
   }
   const blob = await DB.get('blobs', m.id);
@@ -151,6 +152,61 @@ async function openYT(m) {
   K.el.onended = () => { updPlay(); if (window.onKtvEnded) window.onKtvEnded(); else showResult(); };
   K.el.onplay = K.el.onpause = updPlay;
 }
+
+/* ---------- YouTube 歌的音高線：YouTube 不讓網頁聽它的聲音，所以用 a-Shell 把這首的聲音下載一次來分析人聲，分析完就記住 ---------- */
+async function ytPitchLoad(m) {
+  const c = await DB.get('kv', kPitchKey(m.id)).catch(() => null);
+  if (K.m !== m) return;
+  if (c?.notes) { setNotes(c.notes); ytPitchUI(true); } else ytPitchUI(false);
+}
+function ytPitchUI(has) {
+  $('#karaoke').classList.toggle('haspitch', !!has);
+  let b = $('#kYTPitch');
+  if (has) { b?.remove(); return; }
+  if (!b) {
+    b = document.createElement('button'); b.id = 'kYTPitch'; b.className = 'k-ytpitch';
+    b.innerHTML = '🎼 這首還沒有音高線 <b>點我做一條（只要一次）</b>';
+    b.onclick = () => ytPitchSheet(K.m);
+    $('.k-pitchwrap').appendChild(b);
+  }
+}
+function ytPitchSheet(m) {
+  if (!m || m.type !== 'yt') return;
+  openSheet(`<h4>🎼 做「${esc(m.title)}」的音高線</h4>
+    <p class="hint" style="padding:0 20px">YouTube 不讓網頁聽它的聲音，所以要先用 a-Shell 把<b>這一首的聲音下載一次</b>。App 會把<b>歌手的人聲</b>挑出來分析音高（去掉樂器和伴奏），做好就記住，以後唱這首都有音高線和分數。做完那個下載的檔案可以刪掉。</p>
+    <button class="sheet-item ph-big" data-a="dl">⬇️ ① 複製指令並跳到 a-Shell</button>
+    <p class="hint" style="padding:0 20px;margin:0">在 a-Shell <b>長按 → 貼上 → 換行</b>，等它說完成，再回來這裡。</p>
+    <button class="sheet-item btnlike" data-a="pick">📂 ② 下載好了，選那個檔案</button>
+    <p class="hint" style="padding:0 20px">位置：我的 iPhone › a-Shell › 居家KTV › 音樂</p>
+    <button class="sheet-item" data-a="no">關閉</button>`, a => {
+    if (a === 'dl') {
+      const cmd = `python3 -c "import urllib.request as u;exec(u.urlopen('${window.KTV_PY}').read())" mp3 v:${m.vid}`;
+      copyText(cmd); LS.set('ytPitchFor', JSON.stringify({ id: m.id, at: Date.now() }));
+      toast('✅ 已複製指令，到 a-Shell 長按 → 貼上 → 換行', 4000);
+      openAShell();
+    }
+    if (a === 'pick') ytPitchPick(m.id);
+  });
+}
+function ytPitchPick(id) {
+  const i = $('#ytPitchFile'); i.value = '';
+  i.onchange = () => { const f = i.files[0]; if (f) ytPitchFromFile(id, f); };
+  i.click();
+}
+async function ytPitchFromFile(id, file) {
+  const m = (K.m && K.m.id === id) ? K.m : (window.HK?.song(id));
+  if (!m) return;
+  LS.del('ytPitchFor');
+  toast('🎼 開始分析人聲音高…', 2500);
+  await analyse(m, file, {
+    dur: m.duration || (K.m === m && K.el?.duration) || 0,
+    confirmLen: len => new Promise(res => openSheet(`<h4>這個檔案好像不是這首？</h4>
+      <p class="hint" style="padding:0 20px">檔案長 ${fmtTime(len)}，YouTube 影片長 ${fmtTime(m.duration)}。選錯檔案的話音高線會對不上。</p>
+      <button class="sheet-item" data-a="y">還是用這個檔案</button><button class="sheet-item ph-big" data-a="n">重選</button>`,
+      a => { res(a === 'y'); if (a === 'n') setTimeout(() => ytPitchPick(id), 300); })),
+  });
+}
+window.ytPitchFromFile = ytPitchFromFile; window.ytPitchPick = ytPitchPick; window.ytPitchSheet = ytPitchSheet;
 function ytAccompSheet() {
   const q = (K.m?.artist ? K.m.artist + ' ' : '') + (K.m?.title || '') + ' KTV 伴奏';
   openSheet(`<h4>🎼 想要沒有原唱的伴奏版？</h4>
@@ -220,6 +276,7 @@ function applyKey() {
   $('#kKey').classList.toggle('on', K.key !== 0);
 }
 function setKey(k, quiet) {
+  if (K.yt) { K.key = 0; applyKey(); return toast('YouTube 的歌不能升降 Key（從手機匯入的 mp3 歌才可以）', 3500); }
   if (!K.ps && k !== 0) return toast('這台裝置不支援升降 Key（需要較新的 iOS）', 3500);
   K.key = Math.max(-6, Math.min(6, k));
   if (K.m) LS.set('kKey_' + K.m.id, String(K.key));
@@ -349,29 +406,33 @@ function micPitch() {
 }
 
 /* ---------- 音高線：從歌曲裡自動抓主旋律（第一次約幾秒，之後存起來） ---------- */
-async function analyse(m, blob) {
-  const cached = await DB.get('kv', kPitchKey(m.id)).catch(() => null);
+async function analyse(m, blob, bg) {
+  const cached = bg ? null : await DB.get('kv', kPitchKey(m.id)).catch(() => null);
   if (cached?.notes) { setNotes(cached.notes); K.mono = !!cached.mono; if (K.mono && K.vocalOff) setVocalOff(false); setStatus(''); return; }
   setStatus('🎼 分析旋律中…（第一次需要幾秒）');
   try {
     const ab = await blob.arrayBuffer();
+    if (!K.ctx) K.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const dec = await new Promise((res, rej) => { const p = K.ctx.decodeAudioData(ab, res, rej); if (p?.then) p.then(res, rej); });
-    K.mono = dec.numberOfChannels < 2;
-    if (K.mono && K.vocalOff) setVocalOff(false);
+    if (bg?.dur && Math.abs(dec.duration - bg.dur) > 6 && !(await bg.confirmLen(dec.duration))) { setStatus(''); return; }
+    const mono = dec.numberOfChannels < 2;
+    if (!bg) { K.mono = mono; if (K.mono && K.vocalOff) setVocalOff(false); }
     // 降到 11025 Hz、保留左右聲道（要靠左右比對把正中間的人聲挑出來）
     const SR = 11025, len = Math.ceil(dec.duration * SR);
-    const off = new OfflineAudioContext(K.mono ? 1 : 2, len, SR);
+    const off = new OfflineAudioContext(mono ? 1 : 2, len, SR);
     const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
     const rb = await off.startRendering();
-    const L = rb.getChannelData(0), Rc = K.mono ? L : rb.getChannelData(1);
+    const L = rb.getChannelData(0), Rc = mono ? L : rb.getChannelData(1);
     const notes = await extractMelody(L, Rc, SR, {
-      progress: f => setStatus(`🎼 分析旋律中… ${Math.round(f * 100)}%`),
-      cancel: () => K.m !== m,
+      progress: f => setStatus(`🎼 分析${bg ? '這首的人聲' : '旋律'}中… ${Math.round(f * 100)}%`),
+      cancel: () => !bg && K.m !== m,
     });
-    if (!notes || K.m !== m) return;
-    await DB.put('kv', { notes, mono: K.mono, at: Date.now() }, kPitchKey(m.id)).catch(() => {});
-    if (K.m === m) { setNotes(notes); setStatus(''); }
-  } catch (e) { console.warn(e); setStatus(''); toast('這首歌沒辦法分析音高，只顯示歌詞', 3000); }
+    if (!notes || (!bg && K.m !== m)) return;
+    await DB.put('kv', { notes, mono, at: Date.now(), src: bg ? 'yt-audio' : 'file' }, kPitchKey(m.id)).catch(() => {});
+    if (K.m && K.m.id === m.id) { K.notes = []; setNotes(notes); setStatus(''); if (K.yt) ytPitchUI(true); }
+    else setStatus('');
+    if (bg) toast(`✅「${m.title}」的音高線做好了！${K.m && K.m.id === m.id ? '' : '下次唱這首就會出現'}`, 4000);
+  } catch (e) { console.warn(e); setStatus(''); toast(bg ? '這個檔案讀不出來，請選 a-Shell 下載的 m4a／mp3' : '這首歌沒辦法分析音高，只顯示歌詞', 3500); }
 }
 function setNotes(notes) {
   if (notes) K.notesAll = notes;
@@ -460,7 +521,7 @@ $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   if (a === 'hidely') { const on = !$('#karaoke').classList.contains('noly'); $('#karaoke').classList.toggle('noly', on); LS.set('ytHideLy', on ? '1' : '0'); }
   if (a === 'lyr') kLyricsMenu();
   if (a === 'mict') micTest();
-  if (a === 're' && K.m && K.yt) return toast('YouTube 的歌沒有音高線');
+  if (a === 're' && K.m && K.yt) return ytPitchSheet(K.m);
   if (a === 're' && K.m) { await DB.del('kv', kPitchKey(K.m.id)); K.notes = []; K.notesAll = null; const b = await DB.get('blobs', K.m.id); analyse(K.m, b); }
 });
 
@@ -497,7 +558,7 @@ function loop() {
   }
   drawPitch(t);
   drawLyrics(t);
-  if (!K.el.paused && now - K.sugAt > 20000 && K.pairs.length >= 160) liveSuggest();
+  if (!K.yt && !K.el.paused && now - K.sugAt > 20000 && K.pairs.length >= 160) liveSuggest();
   const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
   $('#kScore').textContent = sc;
   $('#kGradeBar').style.width = Math.min(100, sc) + '%';
@@ -545,7 +606,7 @@ function drawPitch(t) {
     kCx.fillStyle = lv > 0.15 ? '#5cff9d' : 'rgba(255,255,255,.35)'; kCx.fillRect(6 * d, 10 * d + mh * (1 - lv), 5 * d, mh * lv);
     if (!K.heard && K.el && !K.el.paused) { kCx.fillStyle = 'rgba(255,255,255,.7)'; kCx.font = `${12 * d}px -apple-system,sans-serif`; kCx.textAlign = 'left'; kCx.fillText('🎙 還沒收到聲音…', 16 * d, 20 * d); }
   }
-  if (!K.notes.length) { kCx.fillStyle = 'rgba(255,255,255,.4)'; kCx.font = `${13 * d}px -apple-system,sans-serif`; kCx.textAlign = 'center'; kCx.fillText(K.mic ? '' : '按播放後會開麥克風，小點點就是你的聲音', W / 2, H / 2); }
+  if (!K.notes.length) { kCx.fillStyle = 'rgba(255,255,255,.4)'; kCx.font = `${13 * d}px -apple-system,sans-serif`; kCx.textAlign = 'center'; kCx.fillText(K.mic || $('#kYTPitch') ? '' : '按播放後會開麥克風，小點點就是你的聲音', W / 2, H / 2); }
 }
 // 每個字什麼時候亮：① 這行的音符數跟字數差不多（中文一字一音）→ 每個字對到一個音的開頭
 // ② 對不上 → 照「人聲真的在唱」的時間分配（人聲停的時候不往前）③ 抓不到人聲 → 整行一起亮

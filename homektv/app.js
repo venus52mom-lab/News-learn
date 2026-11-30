@@ -7,6 +7,7 @@
 const KTV_PY = new URL('tools/ktv.py', location.href).href.includes('github.io')
   ? 'https://raw.githubusercontent.com/venus52mom-lab/News-learn/main/homektv/tools/ktv.py'
   : new URL('tools/ktv.py', location.href).href;
+window.KTV_PY = KTV_PY;
 
 const HK = {
   songs: [], q: [], cur: null, tab: 'lib', find: '',
@@ -69,12 +70,14 @@ function songMenu(s) {
     <button class="sheet-item" data-a="sing">🎤 現在就唱這首</button>
     <button class="sheet-item" data-a="add">＋ 點歌（排到最後）</button>
     <button class="sheet-item" data-a="top">⏫ 插播（下一首就唱）</button>
+    ${s.type === 'yt' ? '<button class="sheet-item" data-a="ytp">🎼 做音高線（用 a-Shell 下載這首一次）</button>' : ''}
     <button class="sheet-item" data-a="ren">🔤 改歌名／歌手</button>
     <button class="sheet-item" data-a="lyr">📝 換歌詞（歌詞不對時：上網搜尋自己挑／貼上／從檔案）</button>
     <button class="sheet-item danger" data-a="del">🗑 從歌庫刪除</button>`, async a => {
     if (a === 'sing') { addToQueue(s.id, true); startQueue(s.id); }
     if (a === 'add') addToQueue(s.id);
     if (a === 'top') addToQueue(s.id, true);
+    if (a === 'ytp') return ytPitchSheet(s);
     if (a === 'ren') promptSheet('歌名（可以寫成「歌手 - 歌名」）', s.artist ? `${s.artist} - ${s.title}` : s.title, async v => {
       const p = splitName(v); if (!p.title) return;
       s.title = p.title; s.artist = p.artist; await DB.put('songs', s, s.id);
@@ -169,9 +172,9 @@ function finishCurrent() { HK.q = HK.q.filter(x => x !== HK.cur); saveQ(); updBa
 window.onKtvEnded = () => {
   const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
   const nid = nextId(); finishCurrent();
-  if (!nid) { HK.cur = null; if (K.yt) { toast('🎉 待播的歌都唱完了！', 3500); closeKaraoke(); } else kShowResult(); return; }
+  if (!nid) { HK.cur = null; if (K.yt && !K.tot) { toast('🎉 待播的歌都唱完了！', 3500); closeKaraoke(); } else kShowResult(); return; }
   const ns = HK.song(nid); let left = 6;
-  const sh = openSheet(`<h4>🎤 唱完了！${K.yt ? '' : `${sc} 分`}${K.best ? `　🔥 最高連續 ${K.best}` : ''}</h4>
+  const sh = openSheet(`<h4>🎤 唱完了！${K.yt && !K.tot ? '' : `${sc} 分`}${K.best ? `　🔥 最高連續 ${K.best}` : ''}</h4>
     <p style="text-align:center;font-size:17px;margin:6px 20px">下一首：<b>${esc(ns.title)}</b></p>
     <p class="hint" style="text-align:center" id="nextLeft">${left} 秒後開始</p>
     <button class="sheet-item ph-big" data-a="go">▶ 現在就唱</button>
@@ -303,7 +306,24 @@ $('#dlGo').onclick = () => {
   openAShell();
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !LS.get('ashellPending')) return;
+  if (document.hidden) return;
+  // 從 a-Shell 回來：做 YouTube 歌的音高線
+  const yp = LS.get('ytPitchFor');
+  if (yp) {
+    let o = null; try { o = JSON.parse(yp); } catch {}
+    if (!o || Date.now() - o.at > 30 * 60 * 1000) { LS.del('ytPitchFor'); return; }
+    const s = HK.song(o.id); if (!s) { LS.del('ytPitchFor'); return; }
+    setTimeout(() => openSheet(`<h4>🎼 a-Shell 下載好了嗎？</h4>
+      <p class="hint" style="padding:0 20px">a-Shell 顯示完成後，按下面按鈕，選 <b>我的 iPhone › a-Shell › 居家KTV › 音樂</b> 裡的「${esc(s.title)}」。</p>
+      <button class="sheet-item ph-big" data-a="pick">📂 選剛下載的檔案，做音高線</button>
+      <button class="sheet-item" data-a="later">還沒好，等一下</button>
+      <button class="sheet-item" data-a="no">不做了</button>`, x => {
+      if (x === 'pick') ytPitchPick(o.id);
+      if (x === 'no') LS.del('ytPitchFor');
+    }), 500);
+    return;
+  }
+  if (!LS.get('ashellPending')) return;
   if (Date.now() - +LS.get('ashellPending') > 30 * 60 * 1000) return LS.del('ashellPending');
   LS.del('ashellPending');
   setTimeout(() => openSheet(`<h4>📥 a-Shell 下載好了嗎？</h4>
