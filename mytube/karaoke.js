@@ -41,7 +41,7 @@ async function openKaraoke(id) {
   const m = S.media.find(x => x.id === id); if (!m) return;
   if (typeof audioEl !== 'undefined' && !audioEl.paused) audioEl.pause();     // 先停掉一般播放
   closeKaraoke(true);
-  K.m = m; K.notes = []; K.notesAll = null; K.lines = []; K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
+  K.m = m; K.notes = []; K.notesAll = null; K.lines = []; K.best = 0; resetCombo(); K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
   K.key = +(LS.get('kKey_' + m.id) || 0); K.pairs = []; K.sugAt = -1e9; K.sugKey = null; K.ps = null;
   $('#karaoke').hidden = false; document.body.style.overflow = 'hidden';
   if (!history.state?.kara) history.pushState({ kara: 1 }, '');
@@ -152,7 +152,7 @@ $('#kPlay').onclick = () => {
   if (K.el.paused) { K.el.play().catch(() => {}); if (!K.mic && LS.get('kMicOn') !== '0') startMic(); }
   else K.el.pause();
 };
-$('#kRestart').onclick = () => { if (!K.el) return; K.el.currentTime = 0; K.user = []; K.hit = 0; K.tot = 0; K.lastT = 0; K.el.play().catch(() => {}); };
+$('#kRestart').onclick = () => { if (!K.el) return; K.el.currentTime = 0; K.best = 0; resetCombo(); K.user = []; K.hit = 0; K.tot = 0; K.lastT = 0; K.el.play().catch(() => {}); };
 
 /* ---------- 麥克風：即時抓你的音高 ---------- */
 async function startMic(compat, reuse) {
@@ -379,6 +379,7 @@ function loop() {
     K.curMidi = shown;
     if (!K.el.paused) {
       K.user.push([t, shown]); if (K.user.length > 400) K.user.shift();
+      comboFeed(t, shown);
       if (ref != null && t > K.lastT) { K.tot++; if (shown != null && Math.abs(shown - ref) <= 1.2) K.hit++; if (um != null) { K.pairs.push([um, ref]); if (K.pairs.length > 3000) K.pairs.shift(); } }
       K.lastT = t;
     }
@@ -461,12 +462,44 @@ function showResult(andClose) {
   const sc = K.tot ? Math.round(K.hit / K.tot * 100) : 0;
   const g = GRADES.filter(x => sc >= x[0]).pop()[1];
   openSheet(`<h4>🎤 唱完了！</h4><div class="k-result"><b>${g}</b><span>${sc} 分</span></div>
+    ${K.best ? `<p style="text-align:center;font-weight:700;margin:0">🔥 最高連續唱中：${K.best} 個音</p>` : ''}
     <p class="hint" style="padding:0 20px;text-align:center">分數是看你唱的音高跟原曲旋律有多接近（差一個八度也算）。</p>
     <button class="sheet-item" data-a="again">↺ 再唱一次</button><button class="sheet-item" data-a="out">離開</button>`, a => {
     if (a === 'again') $('#kRestart').click();
     if (a === 'out' || andClose) closeKaraoke();
   });
 }
+
+/* ---------- 連續唱準的回饋：GOOD ×1～3 → GREAT ×4 → PERFECT ×5 以上 ---------- */
+const COMBO = { great: 4, perfect: 5, need: 0.5 };      // 一個音唱準一半以上就算這個音唱中
+K.combo = 0; K.best = 0; K.ns = { i: -1, tot: 0, hit: 0 };
+function noteIdxAt(t) { for (let i = 0; i < K.notes.length; i++) { const n = K.notes[i]; if (n[0] > t) break; if (t < n[1]) return i; } return -1; }
+function comboFeed(t, shown) {
+  const i = noteIdxAt(t), ns = K.ns;
+  if (i !== ns.i) {
+    if (ns.i >= 0 && ns.tot >= 2) judgeNote(ns.hit / ns.tot >= COMBO.need);
+    K.ns = { i, tot: 0, hit: 0 };
+  }
+  if (i < 0) return;
+  const ref = K.notes[i][2] + K.key;
+  K.ns.tot++;
+  if (shown != null && Math.abs(shown - ref) <= 1.2) K.ns.hit++;
+}
+function judgeNote(ok) {
+  if (!ok) { if (K.combo >= 2) showCombo('MISS', 'miss'); K.combo = 0; return; }
+  K.combo++; K.best = Math.max(K.best, K.combo);
+  const c = K.combo;
+  if (c >= COMBO.perfect) showCombo(`PERFECT ×${c}`, 'perfect');
+  else if (c >= COMBO.great) showCombo(`GREAT ×${c}`, 'great');
+  else showCombo(`GOOD ×${c}`, 'good');
+}
+function showCombo(text, cls) {
+  const el = $('#kCombo');
+  el.textContent = text; el.className = 'k-combo ' + cls;
+  void el.offsetWidth; el.classList.add('pop');                 // 重新播放彈出動畫
+  clearTimeout(K.comboT); K.comboT = setTimeout(() => el.classList.remove('pop'), 1100);
+}
+function resetCombo() { K.combo = 0; K.ns = { i: -1, tot: 0, hit: 0 }; $('#kCombo').className = 'k-combo'; }
 
 /* ---------- 評估你的聲音：適合哪個 Key ---------- */
 const median = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
@@ -616,5 +649,5 @@ async function micTest() {
 $('#kSingBtn')?.addEventListener('click', () => { if (P.item) { LS.set('stmode', 'k'); openKaraoke(P.item.id); } });
 
 document.addEventListener('input', e => { if (e.target.id === 'kVolR') { K.vol = +e.target.value; LS.set('kVol', String(K.vol)); applyVol(); } });
-window.openKaraoke = openKaraoke; window.K = K;
+window.openKaraoke = openKaraoke; window.K = K; window.__kCombo = { comboFeed, judgeNote };
 })();
