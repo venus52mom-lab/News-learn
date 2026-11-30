@@ -100,33 +100,66 @@ function toLines(rec, dur) {
   return { lines: l.map((text, i) => ({ t: start + span * i / l.length, text })), timed: false };
 }
 
-/* ---------- 翻譯成中文（中文的行不翻） ---------- */
+/* ---------- 翻譯：預設翻成中文，也可以選英文、日文、韓文……（已經是那種語言的行不翻） ---------- */
+const LY_LANGS = [['zh-TW', '中文', '中'], ['en', '英文', '英'], ['ja', '日文', '日'], ['ko', '韓文', '韓'], ['es', '西班牙文', '西'], ['fr', '法文', '法'],
+  ['de', '德文', '德'], ['it', '義大利文', '義'], ['id', '印尼語', '印尼'], ['th', '泰語', '泰'], ['vi', '越南語', '越']];
+LY.tl = LS.get('lyrTl') || 'zh-TW';
 const isChinese = s => /[一-鿿]/.test(s) && !/[ぁ-ゖァ-ヺ가-힯]/.test(s);
-async function translateLyrics(rec, lines) {
-  if (rec.trans && rec.trans.length === lines.length) return rec.trans;
-  const need = lines.map((l, i) => [i, l.text]).filter(([, t]) => t && /\p{L}/u.test(t) && !isChinese(t));
+const sameLang = (t, tl) => tl.startsWith('zh') ? isChinese(t)
+  : tl === 'ja' ? /[ぁ-ゖァ-ヺ]/.test(t) : tl === 'ko' ? /[가-힯]/.test(t) : tl === 'th' ? /[฀-๿]/.test(t) : false;
+const norm = s => String(s || '').toLowerCase().replace(/[\s\p{P}]/gu, '');
+function curTrans() {
+  const r = LY.rec; if (!r) return null;
+  if (!r.tr && r.trans) r.tr = { 'zh-TW': r.trans };           // 舊版存的中文翻譯
+  return r.tr?.[LY.tl] || null;
+}
+async function translateLyrics(rec, lines, tl = LY.tl) {
+  if (!rec.tr && rec.trans) rec.tr = { 'zh-TW': rec.trans };
+  if (rec.tr?.[tl]?.length === lines.length) return rec.tr[tl];
+  const need = lines.map((l, i) => [i, l.text]).filter(([, t]) => t && /\p{L}/u.test(t) && !sameLang(t, tl));
   if (!need.length) return null;
   const out = new Array(lines.length).fill('');
   for (let k = 0; k < need.length; k += 40) {
     const part = need.slice(k, k + 40);
     try {
-      const r = await translateLines(part.map(x => x[1]), 'zh-TW');
+      const r = await translateLines(part.map(x => x[1]), tl);
       const arr = r?.lines || r || [];
-      part.forEach(([i], j) => { out[i] = arr[j] || ''; });
+      part.forEach(([i, t], j) => { const v = (arr[j] || '').trim(); out[i] = norm(v) === norm(t) ? '' : v; });   // 翻出來一樣（本來就是那種語言）就不顯示
     } catch (e) { console.warn('lyrics translate', e); return null; }
   }
-  rec.trans = out;
+  rec.tr = { ...(rec.tr || {}), [tl]: out }; delete rec.trans;
   DB.put('kv', rec, lyrKey(LY.id)).catch(() => {});
   return out;
+}
+function transBtn() {
+  const b = $('#lyTrans'), L = LY_LANGS.find(x => x[0] === LY.tl);
+  b.hidden = !LY.lines.length;
+  b.textContent = LY.showTrans ? `譯：${L ? L[2] : '中'}` : '譯';
+  b.classList.toggle('on', LY.showTrans);
+}
+function transSheet() {
+  openSheet(`<h4>🌐 歌詞要翻成哪種語言？</h4>
+    <button class="sheet-item${!LY.showTrans ? ' on' : ''}" data-a="off">${!LY.showTrans ? '✓ ' : ''}🚫 不要翻譯</button>
+    ${LY_LANGS.map(([c, n]) => `<button class="sheet-item${LY.showTrans && LY.tl === c ? ' on' : ''}" data-a="${c}">${LY.showTrans && LY.tl === c ? '✓ ' : ''}${n}${LY.rec?.tr?.[c] ? ' <small style="color:#34c759">已翻好</small>' : ''}</button>`).join('')}
+    <p class="hint" style="padding:0 20px">已經是那種語言的句子不會再翻（例如選中文時，中文歌詞那幾行不翻）。</p>`, async a => {
+    if (a === 'off') { LY.showTrans = false; LS.set('lyrTrans', '0'); render(); return; }
+    if (!LY_LANGS.some(x => x[0] === a)) return;
+    LY.tl = a; LY.showTrans = true; LS.set('lyrTl', a); LS.set('lyrTrans', '1');
+    render();
+    if (!curTrans()) {
+      const m = P.item; toast('翻譯歌詞中…', 15000);
+      const tr = await translateLyrics(LY.rec, LY.lines, a);
+      if (LY.id === m?.id) { render(); toast(tr ? '✅ 已翻譯' : '這首歌不用翻（已經是這種語言）', 2500); }
+    }
+  });
 }
 
 /* ---------- 顯示 ---------- */
 function render() {
-  const tr = LY.showTrans ? LY.rec?.trans : null;
+  const tr = LY.showTrans ? curTrans() : null;
   lyList.innerHTML = LY.lines.map((l, i) => `<div class="ly-line${l.text ? '' : ' gap'}" data-i="${i}"><div class="ly-o">${esc(l.text) || '&nbsp;'}</div>${tr && tr[i] ? `<div class="ly-t">${esc(tr[i])}</div>` : ''}</div>`).join('');
   $('#lyNote').textContent = LY.timed ? `歌詞來源：${LY.rec.src}` : `歌詞來源：${LY.rec.src}（沒有時間軸，位置是估的）`;
-  $('#lyTrans').classList.toggle('on', LY.showTrans);
-  $('#lyTrans').hidden = !LY.rec?.trans;
+  transBtn();
   LY.cur = -1; tick(true);
 }
 function tick(force) {
@@ -169,11 +202,13 @@ function setBig(on) {
   // 大字報：移到最外層才能蓋滿整個螢幕；縮小時放回播放器裡
   if (on && lyBox.parentNode !== document.body) document.body.appendChild(lyBox);
   if (!on && lyBox.parentNode === document.body) $('#playerStage').insertBefore(lyBox, $('#miniTap'));
-  $('#lyBig').textContent = on ? '縮小' : '⛶ 大字報';
+  $('#lyBig').textContent = on ? '✕ 離開大字報' : '⛶ 大字報';
+  if (on && !history.state?.lyBig) history.pushState({ player: 1, lyBig: 1 }, '');      // 按「返回」也能離開
+  if (!on && history.state?.lyBig) { FS.ignorePop = true; history.back(); }        // 只離開大字報，播放器不要縮小
   LY.cur = -1; setTimeout(() => tick(true), 50);
 }
 $('#lyBig').onclick = e => { e.stopPropagation(); setBig(!LY.big); };
-$('#lyTrans').onclick = e => { e.stopPropagation(); LY.showTrans = !LY.showTrans; LS.set('lyrTrans', LY.showTrans ? '1' : '0'); render(); };
+$('#lyTrans').onclick = e => { e.stopPropagation(); transSheet(); };
 $('#lyMore').onclick = e => { e.stopPropagation(); lyricsMenu(); };
 $('#lyBtn').onclick = () => {
   if (!P.item) return;
@@ -189,7 +224,7 @@ async function applyRec(m, rec) {
   lyState('ok');
   render();
   showLyrics(m.type === 'audio' || !lyBox.hidden);
-  if (LY.showTrans || !rec.trans) {
+  if (LY.showTrans) {
     const tr = await translateLyrics(rec, lines).catch(() => null);
     if (tr && LY.id === m.id) render();
   }
@@ -274,3 +309,16 @@ lyBox.addEventListener('click', e => e.stopPropagation());       // 點歌詞不
 lyBox.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
 // 播放器縮小或關掉時，自動離開大字報
 new MutationObserver(() => { if (LY.big && !playerBox.classList.contains('full')) setBig(false); }).observe(playerBox, { attributes: true, attributeFilter: ['class'] });
+
+$('#lyExit').onclick = e => { e.stopPropagation(); setBig(false); };
+// 大字報裡往下滑：離開
+(() => {
+  let y0 = null, x0 = 0;
+  lyBox.addEventListener('touchstart', e => { if (!LY.big) return; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; }, { passive: true });
+  lyBox.addEventListener('touchend', e => {
+    if (!LY.big || y0 == null) return;
+    const t = e.changedTouches[0], dy = t.clientY - y0, dx = Math.abs(t.clientX - x0);
+    if (dy > 120 && dx < 80 && lyList.scrollTop <= 4) setBig(false);
+    y0 = null;
+  }, { passive: true });
+})();

@@ -4,7 +4,7 @@
 'use strict';
 
 /* ---------- 版本檢查：網頁和程式如果新舊混在一起（畫面會亂、按鈕沒反應），自動清掉舊的重新載入 ---------- */
-const APP_VER = '20261130a';
+const APP_VER = '20261130b';
 (function selfHeal() {
   const pageVer = document.documentElement.dataset.ver;
   if (pageVer === APP_VER) { try { sessionStorage.removeItem('mytube_heal'); } catch {} return; }
@@ -1081,6 +1081,7 @@ $('#addToPlBtn').onclick = () => P.item && playlistSheet(P.item);
 $('#saveDevBtn').onclick = () => P.item && saveFlow(P.item);
 addEventListener('popstate', () => {
   if (FS.ignorePop) { FS.ignorePop = false; return; }   // 只是離開全螢幕，不要連播放器也縮小
+  if (typeof LY !== 'undefined' && LY.big) { setBig(false); return; }   // 在歌詞大字報按「返回」：只離開大字報
   if (FS.on) { FS.exit(true); return; }
   if (P.view === 'full') Player.minimize();
 });

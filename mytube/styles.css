@@ -476,3 +476,5 @@ label.sheet-item{cursor:pointer}
 .ly-add{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:3;padding:8px 16px;border-radius:18px;background:rgba(0,0,0,.6);color:#fff;font-size:14px;font-weight:700;border:1px solid rgba(255,255,255,.35)}
 .ly-add[hidden]{display:none}
 .player.mini .ly-add{display:none}
+.ly-exit{display:none}
+.lyrics.big .ly-exit{display:flex;position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;z-index:2;width:42px;height:42px;border-radius:50%;align-items:center;justify-content:center;background:rgba(255,255,255,.16);color:#fff;font-size:20px;font-weight:700}
