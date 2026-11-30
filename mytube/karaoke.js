@@ -17,7 +17,7 @@ const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = m => NOTE[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
 const keyLabel = k => k === 0 ? '原調' : (k > 0 ? `升 ${k}` : `降 ${-k}`) + ' Key';
 const kCv = $('#kPitch'), kCx = kCv.getContext('2d');
-const kPitchKey = id => 'kpitch_' + id;
+const kPitchKey = id => 'kpitch2_' + id;     // 2：新的人聲分析方法（舊的存檔會自動重新分析）
 const midiOf = f => 69 + 12 * Math.log2(f / 440);
 
 /* ---------- 歌曲清單 ---------- */
@@ -41,7 +41,7 @@ async function openKaraoke(id) {
   const m = S.media.find(x => x.id === id); if (!m) return;
   if (typeof audioEl !== 'undefined' && !audioEl.paused) audioEl.pause();     // 先停掉一般播放
   closeKaraoke(true);
-  K.m = m; K.notes = []; K.lines = []; K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
+  K.m = m; K.notes = []; K.notesAll = null; K.lines = []; K.user = []; K.hit = 0; K.tot = 0; K.cur = -1; K.lastT = 0;
   K.key = +(LS.get('kKey_' + m.id) || 0); K.pairs = []; K.sugAt = -1e9; K.sugKey = null; K.ps = null;
   $('#karaoke').hidden = false; document.body.style.overflow = 'hidden';
   if (!history.state?.kara) history.pushState({ kara: 1 }, '');
@@ -260,44 +260,30 @@ async function analyse(m, blob) {
     const dec = await new Promise((res, rej) => { const p = K.ctx.decodeAudioData(ab, res, rej); if (p?.then) p.then(res, rej); });
     K.mono = dec.numberOfChannels < 2;
     if (K.mono && K.vocalOff) setVocalOff(false);
+    // 降到 11025 Hz、保留左右聲道（要靠左右比對把正中間的人聲挑出來）
     const SR = 11025, len = Math.ceil(dec.duration * SR);
-    const off = new OfflineAudioContext(1, len, SR);
-    const s = off.createBufferSource(); s.buffer = dec;
-    // 只留人聲的頻段：很陡地去掉低音（貝斯、大鼓會讓音高抓錯）和太高的頻率
-    let node = s;
-    for (const [type, f] of [['highpass', 200], ['highpass', 200], ['highpass', 200], ['lowpass', 1100], ['lowpass', 1100]]) {
-      const b = off.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = 0.7; node.connect(b); node = b;
-    }
-    node.connect(off.destination); s.start();
-    const x = (await off.startRendering()).getChannelData(0);
-    const hop = Math.round(SR * 0.04), win = 768, fr = [];
-    let maxR = 0;
-    const rmsArr = [];
-    for (let i = 0; i + win < x.length; i += hop) { let r = 0; for (let k = 0; k < win; k += 2) r += x[i + k] * x[i + k]; r = Math.sqrt(r / (win / 2)); rmsArr.push(r); if (r > maxR) maxR = r; }
-    const seg = new Float32Array(win);
-    for (let j = 0, i = 0; i + win < x.length; i += hop, j++) {
-      if (j % 300 === 0) { setStatus(`🎼 分析旋律中… ${Math.round(i / x.length * 100)}%`); await new Promise(r => setTimeout(r, 0)); if (K.m !== m) return; }
-      if (rmsArr[j] < maxR * 0.08) { fr.push(null); continue; }
-      seg.set(x.subarray(i, i + win));
-      const r = yin(seg, SR, 90, 1000, 0.12);
-      fr.push(r && r.c > 0.7 ? midiOf(r.f) : null);
-    }
-    // 去雜訊：中位數濾波 → 合成音符（同一個音持續 ≥ 0.16 秒）
-    const med = fr.map((v, i) => { if (v == null) return null; const w = fr.slice(Math.max(0, i - 2), i + 3).filter(z => z != null).sort((a, b) => a - b); return w.length >= 3 ? w[w.length >> 1] : null; });
-    const notes = []; let st = -1, vals = [];
-    const flush = end => { if (st >= 0 && end - st >= 4) { const v = vals.slice().sort((a, b) => a - b)[vals.length >> 1]; notes.push([+(st * 0.04).toFixed(2), +(end * 0.04).toFixed(2), Math.round(v)]); } st = -1; vals = []; };
-    for (let i = 0; i <= med.length; i++) {
-      const v = med[i];
-      if (v == null) { flush(i); continue; }
-      if (st < 0) { st = i; vals = [v]; continue; }
-      const ref = vals.slice().sort((a, b) => a - b)[vals.length >> 1];
-      if (Math.abs(v - ref) > 0.9) { flush(i); st = i; vals = [v]; } else vals.push(v);
-    }
+    const off = new OfflineAudioContext(K.mono ? 1 : 2, len, SR);
+    const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
+    const rb = await off.startRendering();
+    const L = rb.getChannelData(0), Rc = K.mono ? L : rb.getChannelData(1);
+    const notes = await extractMelody(L, Rc, SR, {
+      progress: f => setStatus(`🎼 分析旋律中… ${Math.round(f * 100)}%`),
+      cancel: () => K.m !== m,
+    });
+    if (!notes || K.m !== m) return;
     await DB.put('kv', { notes, mono: K.mono, at: Date.now() }, kPitchKey(m.id)).catch(() => {});
     if (K.m === m) { setNotes(notes); setStatus(''); }
   } catch (e) { console.warn(e); setStatus(''); toast('這首歌沒辦法分析音高，只顯示歌詞', 3000); }
 }
 function setNotes(notes) {
+  if (notes) K.notesAll = notes;
+  notes = K.notesAll || [];
+  if (K.timed && K.lines.length > 2) {
+    const spans = K.lines.map((l, i) => [l.t - 0.4, Math.min(K.lines[i + 1]?.t ?? l.t + 8, l.t + 10)]);
+    const inLyr = n => spans.some(([a, b]) => n[1] > a && n[0] < b);
+    const kept = notes.filter(inLyr);
+    if (kept.length > notes.length * 0.3) notes = kept;          // 歌詞時間跟歌對不太上時就不要過濾
+  }
   K.notes = notes;
   if (notes.length) {
     const ms = notes.map(n => n[2]).sort((a, b) => a - b);
@@ -323,6 +309,7 @@ async function kLoadLyrics(m, opts = {}) {
   const { lines, timed } = toLines(rec, m.duration);
   K.lines = lines.filter(l => l.text); K.timed = timed; K.cur = -1;
   renderKLyrics();
+  if (K.notesAll) setNotes();
   if ($('#kStatus').textContent.startsWith('📝')) setStatus('');
 }
 function renderKLyrics() {
@@ -363,7 +350,7 @@ $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   <p class="hint" style="padding:0 20px">「去人聲」是把左右聲道相減，拿掉錄在正中間的人聲；有些歌會殘留一點人聲或回音，單聲道的歌沒辦法去。音高線是從歌曲自動抓的，僅供參考。</p>`, async a => {
   if (a === 'lyr') kLyricsMenu();
   if (a === 'mict') micTest();
-  if (a === 're' && K.m) { await DB.del('kv', kPitchKey(K.m.id)); K.notes = []; const b = await DB.get('blobs', K.m.id); analyse(K.m, b); }
+  if (a === 're' && K.m) { await DB.del('kv', kPitchKey(K.m.id)); K.notes = []; K.notesAll = null; const b = await DB.get('blobs', K.m.id); analyse(K.m, b); }
 });
 
 /* ---------- 每一格畫面：音高線、你的小點點、歌詞、分數 ---------- */
