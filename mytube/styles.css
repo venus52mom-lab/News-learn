@@ -508,3 +508,10 @@ label.sheet-item{cursor:pointer}
 .k-result{display:flex;flex-direction:column;align-items:center;padding:6px 0}
 .k-result b{font-size:54px;background:linear-gradient(180deg,#ffe36b,#ff8a00);-webkit-background-clip:text;background-clip:text;color:transparent;font-style:italic}
 .k-result span{font-size:18px;font-weight:700}
+/* KTV：目前這一行更明顯（捲動要以歌詞框為基準） */
+.k-lyrics{position:relative}
+.ly-list{position:relative}
+.k-line{transition:font-size .25s,transform .25s;transform-origin:center}
+.k-line.cur{font-size:31px;transform:scale(1.04);filter:drop-shadow(0 0 10px rgba(255,190,60,.75)) drop-shadow(0 0 22px rgba(255,120,40,.45))}
+.k-line.cur::before{content:'▶ ';font-size:18px;vertical-align:4px;-webkit-text-fill-color:#ffb020;color:#ffb020}
+.k-line.next{color:rgba(255,255,255,.75)}

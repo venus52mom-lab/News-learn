@@ -173,7 +173,7 @@ function tick(force) {
   for (let k = 0; k < els.length; k++) els[k].classList.toggle('cur', k === i);
   const el = els[Math.max(0, i)];
   if (el && !LY.userScroll) {
-    const top = el.offsetTop - lyList.clientHeight / 2 + el.offsetHeight / 2;
+    const top = el.getBoundingClientRect().top - lyList.getBoundingClientRect().top + lyList.scrollTop - lyList.clientHeight / 2 + el.offsetHeight / 2;
     lyList.scrollTo({ top, behavior: force ? 'auto' : 'smooth' });
   }
 }

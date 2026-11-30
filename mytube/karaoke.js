@@ -358,8 +358,15 @@ function drawLyrics(t) {
   const box = $('#kLyrics'), els = box.children;
   if (i !== K.cur) {
     if (els[K.cur]) { els[K.cur].classList.remove('cur'); els[K.cur].style.removeProperty('--p'); }
+    box.querySelector('.k-line.next')?.classList.remove('next');
     K.cur = i;
-    if (els[i]) { els[i].classList.add('cur'); box.scrollTo({ top: els[i].offsetTop - box.clientHeight * 0.18, behavior: 'smooth' }); }
+    els[i + 1]?.classList.add('next');
+    if (els[i]) {
+      els[i].classList.add('cur');
+      // 把目前這一行捲到歌詞框的上面 1/3（用歌詞框自己的位置算，歌再長都不會跑出畫面）
+      const top = els[i].getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      box.scrollTo({ top: top - box.clientHeight * 0.3, behavior: 'smooth' });
+    }
   }
   if (els[i]) {    // 唱到哪個字就填色到哪
     const a = K.lines[i].t, b = K.lines[i + 1]?.t ?? a + 4;
