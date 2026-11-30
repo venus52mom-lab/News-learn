@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="居家KTV">
+<meta name="theme-color" content="#140c2c">
+<title>居家KTV</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css?v=20261130a">
+</head>
+<body>
+<header class="top">
+  <div class="logo"><span>🎤</span>居家KTV</div>
+</header>
+<nav class="tabs">
+  <button data-t="lib" class="active">🎵 歌庫</button>
+  <button data-t="queue">📋 待播 <i class="badge" id="qCount" hidden>0</i></button>
+  <button data-t="add">＋ 加歌</button>
+  <button data-t="tv">📺 接電視</button>
+</nav>
+
+<main>
+  <section class="page" id="p-lib">
+    <div class="search"><input id="libSearch" placeholder="🔎 搜尋歌名或歌手" autocomplete="off"></div>
+    <p class="hint" id="libCount" style="padding:0 16px"></p>
+    <div id="libList"></div>
+  </section>
+
+  <section class="page" id="p-queue" hidden>
+    <div class="row-btns"><button class="big-btn" id="qStart">🎤 開始唱（從第一首）</button><button class="ghost-btn" id="qClear">清空</button></div>
+    <p class="hint" style="padding:0 16px">唱完一首會自動接下一首。⏫ 插播、↑↓ 排順序、✕ 刪掉。</p>
+    <div id="qList"></div>
+  </section>
+
+  <section class="page" id="p-add" hidden>
+    <div class="card">
+      <h3>📂 匯入手機裡的歌</h3>
+      <p class="hint">選「檔案」App 裡的 mp3／m4a／mp4（可以一次選很多首）。歌會存在<b>這支手機裡</b>，不佔網路空間；歌詞會自動上網找。</p>
+      <button class="big-btn" id="addFiles">📂 選擇歌曲檔案</button>
+    </div>
+    <div class="card">
+      <h3>⬇️ 用 a-Shell 下載 YouTube 的歌</h3>
+      <p class="hint">貼上一個或很多個 YouTube 網址（一行一個）。按下面按鈕會自動複製指令、跳到 a-Shell，在 a-Shell <b>長按 → 貼上 → 換行</b>。下載好回到這裡，會自動跳出「匯入」。</p>
+      <textarea id="dlUrls" rows="4" placeholder="https://youtu.be/xxxxxxxxxxx&#10;https://www.youtube.com/watch?v=yyyyyyyyyyy"></textarea>
+      <button class="big-btn" id="dlGo">📋 複製指令並跳到 a-Shell</button>
+      <p class="hint">第一次用要先到 App Store 安裝免費的 a-Shell。歌會存成 m4a，放在「檔案」App › 我的 iPhone › a-Shell › 居家KTV › 音樂。</p>
+    </div>
+  </section>
+
+  <section class="page" id="p-tv" hidden>
+    <div class="card">
+      <h3>📺 你要怎麼接電視？</h3>
+      <p class="hint">選好後，唱歌時「耳返」（你的聲音從喇叭出來）和 KTV 回音會自動設定好。</p>
+      <div class="seg" id="outSeg"><button data-v="hdmi">📺 HDMI 線<small>推薦</small></button><button data-v="airplay">📡 AirPlay</button><button data-v="phone">📱 只用手機</button></div>
+    </div>
+    <div class="card guide">
+      <h3>✅ 最推薦：HDMI 線（聲音幾乎沒有延遲）</h3>
+      <ul>
+        <li><b>iPhone 15 以後（USB-C 孔）</b>：買「USB-C 轉 HDMI」線，一頭插手機、一頭插電視 HDMI。</li>
+        <li><b>iPhone 14 以前（Lightning 孔）</b>：要用 Apple「Lightning 數位影音轉接器」（副廠的常常不能用）。</li>
+        <li>插上後電視會出現手機畫面，<b>把手機轉橫</b>，畫面最大。你唱的聲音會跟音樂一起從電視喇叭出來。</li>
+      </ul>
+      <h3>📡 AirPlay 鏡像（不用線，但聲音會慢一點）</h3>
+      <ul>
+        <li>電視要支援 AirPlay（Apple TV、很多新的三星／LG／Sony 電視）。手機從右上角往下滑 →「螢幕鏡像輸出」→ 選電視。</li>
+        <li>⚠️ AirPlay 會讓聲音<b>慢大約 0.1～0.3 秒</b>，你從電視聽到自己的聲音會慢半拍。覺得不舒服就到唱歌畫面「⋯」把耳返改成「不聽自己」。</li>
+      </ul>
+      <h3>🎙 麥克風怎麼選</h3>
+      <ul>
+        <li><b>最簡單：直接拿手機唱</b>（手機麥克風在底部，靠近嘴巴）。</li>
+        <li><b>聲音最好：「USB-C 無線麥克風」</b>（接收器插手機、麥克風拿在手上，蝦皮很多）。但手機只有一個孔，跟 HDMI 一起用要買<b>「USB-C 擴充 Hub（有 HDMI ＋ USB-C 資料孔 ＋ 充電）」</b>，接收器插 Hub。</li>
+        <li><b>不建議藍牙麥克風接手機</b>：iPhone 用藍牙麥克風時會切成「通話音質」，而且聲音會被搶去藍牙，不從電視出來。</li>
+        <li>「自己有喇叭的藍牙 KTV 麥克風」可以單獨用，但你的聲音是從麥克風本身的喇叭出來，不是電視。</li>
+      </ul>
+      <h3>💡 小提醒</h3>
+      <ul>
+        <li>唱歌時 App 會讓螢幕一直亮著；記得接上充電。</li>
+        <li>麥克風不要對著電視喇叭，太近會「嗡～」的回授叫聲，調小「⋯ → 我的音量」或站遠一點。</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<input type="file" id="fileIn" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.mp4" multiple hidden>
+<div id="kList" hidden></div>
+
+<div class="karaoke" id="karaoke" hidden>
+  <div class="k-top">
+    <button class="icon-btn" id="kBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="k-ttl"><b id="kTitle"></b><small id="kTime">00:00 / 00:00</small></div>
+    <button class="icon-btn" id="kMore" aria-label="更多">⋯</button>
+  </div>
+  <div class="k-next" id="kNext" hidden></div>
+  <div class="k-grade"><i id="kGradeBar"></i><span>D</span><span>C</span><span>B</span><span>A</span><span>S</span><span>SS</span><span>SSS</span><b id="kScore">0</b></div>
+  <div class="k-pitchwrap"><canvas id="kPitch"></canvas><div class="k-combo" id="kCombo"></div></div>
+  <div class="k-lyrics" id="kLyrics"></div>
+  <div class="k-status" id="kStatus"></div>
+  <div class="k-ctl">
+    <button id="kRestart"><span>↺</span>重唱</button>
+    <button id="kVocal"><span>🗣</span>原唱</button>
+    <button id="kPlay" class="k-play" aria-label="播放/暫停"></button>
+    <button id="kKey"><span>🎚</span>Key 原調</button>
+    <button id="kMic"><span>🎙</span>麥克風</button>
+    <button id="kEnd"><span>⏻</span>結束</button>
+  </div>
+  <input type="file" id="kLyFile" accept=".lrc,.txt,text/plain" hidden>
+</div>
+
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<div class="sheet" id="sheet" hidden></div>
+<div class="toast" id="toast"></div>
+
+<script src="core.js?v=20261130a"></script>
+<script src="lyrics-core.js?v=20261130a"></script>
+<script src="melody.js?v=20261130a"></script>
+<script src="karaoke.js?v=20261130a"></script>
+<script src="app.js?v=20261130a"></script>
+</body>
+</html>

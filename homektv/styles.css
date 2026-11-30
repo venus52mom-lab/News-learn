@@ -1,0 +1,157 @@
+/* 居家KTV */
+:root{--bg:#120b26;--bg2:#1c1338;--card:#1f1640;--chip:rgba(255,255,255,.1);--line:rgba(255,255,255,.12);--text:#f4f1ff;--text2:#a99fca;--acc:#ff3b8d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,"PingFang TC","Noto Sans TC",sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,textarea{font:inherit}
+.top{padding:calc(10px + env(safe-area-inset-top)) 16px 6px;background:linear-gradient(180deg,#2a1758,var(--bg))}
+.logo{font-size:24px;font-weight:900;display:flex;align-items:center;gap:8px;background:linear-gradient(90deg,#ffd84d,#ff5fa2);-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo span{-webkit-text-fill-color:initial}
+.tabs{position:sticky;top:0;z-index:5;display:flex;gap:4px;padding:6px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs button{flex:1;padding:9px 4px;border-radius:12px;font-size:14px;font-weight:700;color:var(--text2);position:relative}
+.tabs button.active{background:var(--chip);color:#fff}
+.badge{position:absolute;top:2px;right:6px;min-width:18px;height:18px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;font-style:normal;line-height:18px;padding:0 4px}
+main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+.hint{color:var(--text2);font-size:13px}
+.search{padding:12px 14px 0}
+.search input{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:#fff;font-size:16px;outline:none}
+.song{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.s-txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.s-txt b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-txt small{color:var(--text2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-add{padding:7px 12px;border-radius:16px;background:linear-gradient(90deg,#ff3b8d,#ff8a3d);color:#fff;font-weight:700;font-size:14px;white-space:nowrap}
+.s-more{width:34px;height:34px;border-radius:50%;font-size:18px;color:var(--text2)}
+.s-inq{font-size:12px;color:#ffd84d;white-space:nowrap}
+.song.q button{width:34px;height:34px;border-radius:50%;background:var(--chip);font-size:14px}
+.q-n{width:24px;text-align:center;color:#ffd84d;font-weight:800}
+.empty{text-align:center;padding:60px 20px;color:var(--text2);font-size:18px;line-height:1.8}
+.empty small{font-size:13px}
+.row-btns{display:flex;gap:8px;padding:14px}
+.big-btn{display:block;width:100%;padding:14px;border-radius:16px;background:linear-gradient(90deg,#ff3b8d,#ff8a3d);color:#fff;font-weight:800;font-size:17px;margin-top:8px}
+.big-btn:disabled{opacity:.4}
+.ghost-btn{padding:0 18px;border-radius:16px;background:var(--chip);font-weight:700}
+.card{margin:14px;padding:14px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+.card h3{margin:0 0 6px;font-size:17px}
+.card textarea{width:100%;margin-top:6px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:#fff;font-size:14px}
+.guide ul{margin:4px 0 14px;padding-left:20px}.guide li{margin:6px 0;font-size:14.5px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--chip)}
+.seg button{flex:1;padding:10px 4px;border-radius:11px;font-weight:700;font-size:14px;display:flex;flex-direction:column;align-items:center}
+.seg button small{font-size:11px;color:#ffd84d}
+.seg button.active{background:#fff;color:#1a1036}
+.seg.small button{padding:7px 4px;font-size:13px}
+/* 下方選單、提示 */
+.sheet-backdrop{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.5)}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:91;max-height:85vh;overflow-y:auto;background:#fff;color:#111;border-radius:20px 20px 0 0;padding:6px 0 calc(14px + env(safe-area-inset-bottom))}
+.sheet[hidden],.sheet-backdrop[hidden]{display:none}
+.sheet .hint{color:#666}
+.sheet-grip{width:38px;height:5px;border-radius:3px;background:#ccc;margin:6px auto 4px}
+.sheet h4{margin:6px 20px 8px;font-size:17px}
+.sheet-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:13px 20px;font-size:16px}
+.sheet-item.danger{color:#e5243b}
+.sheet-item.ph-big{background:linear-gradient(90deg,#ff3b8d,#ff8a3d);color:#fff;font-weight:700;justify-content:center;border-radius:14px;margin:8px 16px;width:auto}
+.sheet-item.btnlike{border:1px solid #ddd;border-radius:12px;margin:6px 16px;width:auto;justify-content:center;font-weight:600}
+.sheet-item.on{color:#ff3b8d;font-weight:700}
+.sheet-input{display:flex;gap:6px;padding:4px 16px}
+.sheet-input input,.sheet-input textarea{flex:1;padding:10px 12px;border-radius:10px;border:1px solid #ddd;font-size:16px}
+.sheet .seg{background:#eee}.sheet .seg button.active{background:#1a1036;color:#fff}
+.ph-row{display:flex;align-items:center;gap:10px;padding:6px 0}
+.icon-btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
+.icon-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.pill-btn{padding:9px 16px;border-radius:18px;background:#111;color:#fff;font-weight:700}
+.toast{position:fixed;left:50%;bottom:calc(30px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:150;max-width:88vw;padding:10px 16px;border-radius:14px;background:rgba(20,20,30,.92);color:#fff;font-size:14.5px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+/* 下一首 */
+.k-next{text-align:center;font-size:13px;color:rgba(255,255,255,.7);padding:0 0 4px}
+.k-next b{color:#ffd84d}
+
+/* 歌唱工作室 */
+.karaoke{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;color:#fff;background:radial-gradient(120% 80% at 50% 30%,#3b1d6e 0%,#1a1036 55%,#0d0a1f 100%);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.karaoke[hidden]{display:none}
+.karaoke .icon-btn{color:#fff}
+.karaoke .icon-btn svg{stroke:#fff}
+.k-top{display:flex;align-items:center;gap:6px;padding:6px 8px}
+.k-ttl{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column}
+.k-ttl b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k-ttl small{font-size:13px;color:rgba(255,255,255,.6);font-variant-numeric:tabular-nums}
+.k-ttl small::before{content:'●';color:#ff3b5c;margin-right:5px;font-size:10px;vertical-align:1px}
+.k-grade{position:relative;display:grid;grid-template-columns:1fr 1fr 2fr 4fr 1fr 1fr 1fr 34px;height:22px;background:rgba(255,255,255,.08);font-size:11px;font-weight:700;color:rgba(255,255,255,.45);align-items:center}
+.k-grade span{padding-left:6px;border-left:1px solid rgba(255,255,255,.12);position:relative;z-index:1}
+.k-grade i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,rgba(255,59,92,.55),rgba(255,180,0,.6));transition:width .4s}
+.k-grade b{position:relative;z-index:1;text-align:center;color:#fff;font-size:12px}
+#kPitch{width:100%;height:170px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.08)}
+.k-lyrics{flex:1;overflow-y:auto;text-align:center;padding:14vh 16px 30vh;-webkit-mask-image:linear-gradient(transparent,#000 10%,#000 80%,transparent);mask-image:linear-gradient(transparent,#000 10%,#000 80%,transparent)}
+.k-line{font-size:21px;font-weight:700;line-height:1.35;padding:9px 0;color:rgba(255,255,255,.42);transition:font-size .2s}
+.k-line.cur{font-size:28px;color:transparent;background:linear-gradient(90deg,#ffb020 var(--p,0%),#fff var(--p,0%));-webkit-background-clip:text;background-clip:text}
+.k-nolyr{padding:40px 0;color:rgba(255,255,255,.6);font-size:15px;line-height:2.4}
+.k-status{position:absolute;left:50%;top:calc(120px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(0,0,0,.55);padding:6px 14px;border-radius:14px;font-size:13px;white-space:nowrap}
+.k-status[hidden]{display:none}
+.k-ctl{display:flex;align-items:center;justify-content:space-around;padding:8px 6px 12px}
+.k-ctl button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:rgba(255,255,255,.75);min-width:58px}
+.k-ctl button span{font-size:22px;line-height:1}
+.k-ctl button.on{color:#ffd23f}
+.k-ctl .k-play{width:66px;height:66px;border-radius:50%;border:3px solid #fff;justify-content:center}
+.k-ctl .k-play svg{width:30px;height:30px;fill:#fff;stroke:#fff}
+.k-result{display:flex;flex-direction:column;align-items:center;padding:6px 0}
+.k-result b{font-size:54px;background:linear-gradient(180deg,#ffe36b,#ff8a00);-webkit-background-clip:text;background-clip:text;color:transparent;font-style:italic}
+.k-result span{font-size:18px;font-weight:700}
+/* KTV：目前這一行更明顯（捲動要以歌詞框為基準） */
+.k-lyrics{position:relative}
+.ly-list{position:relative}
+.k-line{transition:font-size .25s,transform .25s;transform-origin:center}
+.k-line.cur{font-size:31px;transform:scale(1.04);filter:drop-shadow(0 0 10px rgba(255,190,60,.75)) drop-shadow(0 0 22px rgba(255,120,40,.45))}
+.k-line.cur::before{content:'▶ ';font-size:18px;vertical-align:4px;-webkit-text-fill-color:#ffb020;color:#ffb020}
+.k-line.next{color:rgba(255,255,255,.75)}
+.k-ctl button{min-width:50px}
+.k-ctl .k-play{width:62px;height:62px;min-width:62px}
+.k-suggest{position:absolute;left:12px;right:12px;bottom:calc(100px + env(safe-area-inset-bottom));z-index:3;padding:12px 14px;border-radius:14px;background:linear-gradient(90deg,#ff3b5c,#ff8a00);color:#fff;font-size:15px;font-weight:600;text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.4);display:flex;flex-direction:column;gap:4px}
+.k-suggest b{font-size:13px;opacity:.9}
+.k-keyrow{display:flex;align-items:center;justify-content:center;gap:22px;padding:6px 0}
+.k-keyrow button{width:52px;height:52px;border-radius:50%;background:var(--chip);font-size:26px;font-weight:700}
+.k-keyrow b{font-size:22px;min-width:110px;text-align:center}
+.k-advice{margin:6px 16px;padding:12px;border-radius:12px;background:var(--chip);font-size:14px;line-height:1.7}
+.k-rt{display:flex;flex-direction:column;align-items:center;padding:10px 0}
+.k-rt b{font-size:46px}
+.k-rt small{color:var(--text2)}
+.k-mt{display:flex;align-items:center;gap:14px;padding:10px 20px}
+.k-mtbar{flex:1;height:14px;border-radius:7px;background:var(--chip);overflow:hidden}
+.k-mtbar i{display:block;height:100%;width:0;background:#34c759;transition:width .06s}
+.k-mt b{font-size:30px;min-width:64px;text-align:center}
+.k-mtinfo{margin:4px 16px;padding:10px;border-radius:10px;background:var(--chip);font-size:11.5px;line-height:1.5;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace}
+/* 連續唱中的回饋 */
+.k-pitchwrap{position:relative;flex-shrink:0}
+.k-combo{position:absolute;right:14px;top:10px;font-size:26px;font-weight:900;font-style:italic;letter-spacing:.5px;opacity:0;transform:scale(.6);pointer-events:none;transition:opacity .35s,transform .35s}
+.k-combo.pop{opacity:1;transform:scale(1);animation:kpop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes kpop{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+.k-combo.good{color:#5cff9d;text-shadow:0 0 10px rgba(92,255,157,.7)}
+.k-combo.great{color:#4fd8ff;text-shadow:0 0 12px rgba(79,216,255,.8),0 0 24px rgba(79,140,255,.6);font-size:30px}
+.k-combo.perfect{font-size:34px;background:linear-gradient(180deg,#fff6a8,#ffb300 55%,#ff6a00);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,190,0,.9)) drop-shadow(0 0 22px rgba(255,100,0,.6))}
+.k-combo.miss{color:rgba(255,255,255,.55);font-size:20px}
+/* 更新提示：改成上方中間的小膠囊，不要蓋住任何按鈕 */
+.upd-bar{left:50%;right:auto;bottom:auto;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);width:auto;max-width:58vw;padding:7px 14px;border-radius:18px;font-size:13px;z-index:200;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 逐字跟唱：每個字自己亮 */
+.k-line.cur{color:#fff;background:none;-webkit-background-clip:border-box;background-clip:border-box}
+.k-line .c{transition:color .08s}
+.k-line.cur .c.on,.k-line.cur.whole-now .c{color:#ffb020;text-shadow:0 0 12px rgba(255,170,30,.85)}
+.k-line.cur.whole-now{transform:scale(1.08)}
+#sheet .ph-row>span{width:auto;white-space:nowrap}
+/* 全螢幕的直／橫切換：做成明顯的膠囊按鈕 */
+.player.fs .ol-rot{width:auto;height:36px;padding:0 12px 0 9px;border-radius:18px;gap:5px;background:rgba(0,0,0,.55);font-size:14px;font-weight:700;color:#fff}
+.player.fs .ol-rot svg{width:18px;height:18px}
+
+/* 接到電視、手機轉橫：歌詞放大、控制列縮小 */
+@media (orientation: landscape) and (max-height:600px){
+  .karaoke .k-top{padding:0 8px;min-height:0}
+  .karaoke .k-top .icon-btn{width:32px;height:32px}
+  .karaoke #kTitle{font-size:15px}
+  .karaoke .k-next{padding:0;font-size:12px}
+  .karaoke #kPitch{height:24vh}
+  .karaoke .k-lyrics{padding:4vh 4vw 14vh}
+  .karaoke .k-line{font-size:3vw;margin:.6vh 0}
+  .karaoke .k-line.cur{font-size:4.6vw}
+  .karaoke .k-ctl{padding:0 6px 2px}
+  .karaoke .k-ctl button{font-size:10px;min-width:48px;gap:0}
+  .karaoke .k-ctl button span{font-size:18px}
+  .karaoke .k-ctl .k-play{width:46px;height:46px;min-width:46px;border-width:2px}
+  .karaoke .k-ctl .k-play svg{width:22px;height:22px}
+  .karaoke .k-combo{font-size:4vw}
+}
