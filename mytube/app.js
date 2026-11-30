@@ -4,7 +4,7 @@
 'use strict';
 
 /* ---------- 版本檢查：網頁和程式如果新舊混在一起（畫面會亂、按鈕沒反應），自動清掉舊的重新載入 ---------- */
-const APP_VER = '20261130m';
+const APP_VER = '20261130n';
 (function selfHeal() {
   const pageVer = document.documentElement.dataset.ver;
   if (pageVer === APP_VER) { try { sessionStorage.removeItem('mytube_heal'); } catch {} return; }
@@ -1028,7 +1028,8 @@ const FS = {
     if (!P.item || P.item.type !== 'video') return;
     this.on = true;
     playerBox.classList.add('fs');
-    playerBox.classList.toggle('rot', this.portrait() && LS.get('fsRotate') !== '0');
+    playerBox.classList.toggle('rot', this.portrait() && this.wantRotate());
+    this.rotLabel();
     Sync.playVideo();
     if (!history.state?.fs) history.pushState({ player: 1, fs: 1 }, '');
     OL.update(); OL.show();
@@ -1041,7 +1042,21 @@ const FS = {
     OL.update(); OL.show();
   },
   update() { OL.update(); },
+  // 這部影片是直的還是橫的：直影片直接直放；橫影片轉橫。你手動切換過的，這部影片會記住
+  videoIsPortrait() { const v = videoEl; return v.videoWidth && v.videoHeight ? v.videoHeight > v.videoWidth * 1.05 : false; },
+  wantRotate() {
+    const own = P.item && LS.get('fsRot_' + P.item.id);
+    if (own === '1' || own === '0') return own === '1';
+    return !this.videoIsPortrait();
+  },
+  rotLabel() {
+    const b = $('#olRot'); if (!b) return;
+    const rot = playerBox.classList.contains('rot');
+    b.querySelector('.ol-rot-t').textContent = rot ? '轉直' : '轉橫';
+  },
 };
+// 影片資訊晚一點才讀到時，再判斷一次直／橫
+videoEl.addEventListener('loadedmetadata', () => { if (FS.on && FS.portrait()) { playerBox.classList.toggle('rot', FS.wantRotate()); FS.rotLabel(); } });
 // 點影片：叫出／收起按鈕（不會暫停）；連點兩下左邊／右邊：倒退／快轉 10 秒（跟 YouTube 一樣）
 OL.el.addEventListener('click', e => {
   if (e.target.closest('button,input')) return;
@@ -1067,7 +1082,9 @@ $('#olDown').onclick = () => (FS.on ? FS.exit() : Player.minimize());
 $('#olFs').onclick = () => (FS.on ? FS.exit() : FS.enter());
 $('#olRot').onclick = () => {
   const r = !playerBox.classList.contains('rot');
-  playerBox.classList.toggle('rot', r); LS.set('fsRotate', r ? '1' : '0'); OL.show();
+  playerBox.classList.toggle('rot', r);
+  if (P.item) LS.set('fsRot_' + P.item.id, r ? '1' : '0');      // 只記這部影片
+  FS.rotLabel(); OL.show();
 };
 $('#olSeek').addEventListener('input', () => {
   OL.seeking = true; OL.show(true);

@@ -548,3 +548,6 @@ label.sheet-item{cursor:pointer}
 .k-line.cur .c.on,.k-line.cur.whole-now .c{color:#ffb020;text-shadow:0 0 12px rgba(255,170,30,.85)}
 .k-line.cur.whole-now{transform:scale(1.08)}
 #sheet .ph-row>span{width:auto;white-space:nowrap}
+/* 全螢幕的直／橫切換：做成明顯的膠囊按鈕 */
+.player.fs .ol-rot{width:auto;height:36px;padding:0 12px 0 9px;border-radius:18px;gap:5px;background:rgba(0,0,0,.55);font-size:14px;font-weight:700;color:#fff}
+.player.fs .ol-rot svg{width:18px;height:18px}
