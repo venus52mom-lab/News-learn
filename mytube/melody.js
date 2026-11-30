@@ -56,20 +56,23 @@
           m = w * 0.5 * Math.hypot(lr[k] + rr[k], li[k] + ri[k]);
         }
         const hz = k * binHz;
-        if (hz < 120) m *= hz / 120;                               // 壓低最低頻（貝斯、大鼓）
+        if (hz < 150) m *= (hz / 150) * (hz / 150);                // 壓低最低頻（貝斯、大鼓）
         mag[k] = Math.sqrt(m);                                     // 壓縮，讓泛音也算得到
         if (hz > 250 && hz < 3000) energy += m;
       }
       // 泛音加總
       const sal = new Float32Array(f0s.length);
+      const at = b => { const i0 = Math.floor(b), fr = b - i0; return mag[i0] * (1 - fr) + mag[i0 + 1] * fr; };
       for (let c = 0; c < f0s.length; c++) {
-        let s = 0, w = 1;
+        let s = 0, w = 1, mx = 0;
         for (let h = 1; h <= NH; h++, w *= ALPHA) {
           const b = f0s[c] * h / binHz; if (b >= kMax) break;
-          const i0 = Math.floor(b), fr = b - i0;
-          s += w * (mag[i0] * (1 - fr) + mag[i0 + 1] * fr);
+          const v = at(b); s += w * v; if (v > mx) mx = v;
         }
-        sal[c] = s;
+        // 這個音自己的基音（或第二泛音）要真的有聲音，不然是「湊出來」的假低音
+        // 150 Hz 以下常被貝斯蓋住，不拿來檢查
+        const f1 = Math.max(f0s[c] >= 150 ? at(f0s[c] / binHz) : 0, at(2 * f0s[c] / binHz) * 0.8);
+        sal[c] = s * (0.35 + 0.65 * Math.min(1, f1 / (0.35 * mx + 1e-9)));
       }
       // 每一格留最強的 5 個候選
       const peaks = [];
