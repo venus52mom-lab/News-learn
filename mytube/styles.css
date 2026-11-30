@@ -542,3 +542,9 @@ label.sheet-item{cursor:pointer}
 .k-combo.miss{color:rgba(255,255,255,.55);font-size:20px}
 /* 更新提示：改成上方中間的小膠囊，不要蓋住任何按鈕 */
 .upd-bar{left:50%;right:auto;bottom:auto;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);width:auto;max-width:58vw;padding:7px 14px;border-radius:18px;font-size:13px;z-index:200;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 逐字跟唱：每個字自己亮 */
+.k-line.cur{color:#fff;background:none;-webkit-background-clip:border-box;background-clip:border-box}
+.k-line .c{transition:color .08s}
+.k-line.cur .c.on,.k-line.cur.whole-now .c{color:#ffb020;text-shadow:0 0 12px rgba(255,170,30,.85)}
+.k-line.cur.whole-now{transform:scale(1.08)}
+#sheet .ph-row>span{width:auto;white-space:nowrap}

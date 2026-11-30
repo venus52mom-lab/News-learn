@@ -176,7 +176,8 @@ async function startMic(compat, reuse) {
     if (mc.state !== 'running') await mc.resume().catch(() => {});
     const s = mc.createMediaStreamSource(st), pre = mc.createGain(), an = mc.createAnalyser();
     pre.gain.value = compat ? 1.5 : 4;                // 沒有系統的收音增強時，自己放大
-    an.fftSize = 2048; s.connect(pre); pre.connect(an);   // 不接到喇叭，避免回音
+    an.fftSize = 2048; s.connect(pre); pre.connect(an);   // 分析用的這條不接到喇叭
+    buildMonitor(mc, s);                                  // 耳返：另一條路，依設定送到耳機
     K.an = an; K.buf = new Float32Array(an.fftSize);
     K.micRms = 0; K.noise = 0.002; K.deadSince = 0; K.heard = false;
     LS.set('kMicOn', '1'); updMic(); applyVol();
@@ -318,7 +319,8 @@ function renderKLyrics() {
     box.innerHTML = `<div class="k-nolyr">這首歌還沒有歌詞<br><button class="pill-btn" id="kAddLyr">📝 加歌詞</button></div>`;
     $('#kAddLyr').onclick = kLyricsMenu; return;
   }
-  box.innerHTML = K.lines.map((l, i) => `<div class="k-line" data-i="${i}">${esc(l.text)}</div>`).join('');
+  box.innerHTML = K.lines.map((l, i) => `<div class="k-line${K.lyMode === 'line' ? ' whole' : ''}" data-i="${i}">${Array.from(l.text).map(c => `<span class="c">${esc(c)}</span>`).join('')}</div>`).join('');
+  K.lt = [];
 }
 function kLyricsMenu() {
   const m = K.m; if (!m) return;
@@ -344,6 +346,11 @@ async function kUseText(m, txt, src) {
 $('#kLyFile').onchange = async e => { const f = e.target.files[0]; if (!f || !K.m) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } kUseText(K.m, t, f.name); };
 $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   <div class="ph-row" style="padding:4px 20px"><span>🔊 音樂音量</span><input type="range" id="kVolR" min="0.3" max="2" step="0.05" value="${K.vol}" style="flex:1"></div>
+  <p class="hint" style="padding:4px 20px 0;margin:0"><b>歌詞亮的方式</b></p>
+  <div style="padding:2px 18px 6px"><div class="seg small" id="kLyModeSeg"><button data-v="char" class="${K.lyMode !== 'line' ? 'active' : ''}">逐字跟唱</button><button data-v="line" class="${K.lyMode === 'line' ? 'active' : ''}">整行一起亮</button></div></div>
+  <p class="hint" style="padding:4px 20px 0;margin:0"><b>🎧 耳返：聽到自己的聲音</b>（<b>一定要戴耳機</b>，不然喇叭會一直嗡嗡叫）</p>
+  <div style="padding:2px 18px 4px"><div class="seg small" id="kMonSeg"><button data-v="off" class="${K.mon === 'off' ? 'active' : ''}">不聽自己</button><button data-v="on" class="${K.mon === 'on' ? 'active' : ''}">聽自己</button><button data-v="echo" class="${K.mon === 'echo' ? 'active' : ''}">聽自己＋KTV 回音</button></div></div>
+  <div class="ph-row" style="padding:2px 20px"><span>🎤 我的音量</span><input type="range" id="kMonVolR" min="0" max="2" step="0.05" value="${K.monVol}" style="flex:1"></div>
   <button class="sheet-item" data-a="mict">🎙 麥克風測試（收不到聲音時用）</button>
   <button class="sheet-item" data-a="lyr">📝 歌詞（重新找／貼上／從檔案）</button>
   <button class="sheet-item" data-a="re">🎼 重新分析音高線</button>
@@ -436,14 +443,42 @@ function drawPitch(t) {
   }
   if (!K.notes.length) { kCx.fillStyle = 'rgba(255,255,255,.4)'; kCx.font = `${13 * d}px -apple-system,sans-serif`; kCx.textAlign = 'center'; kCx.fillText(K.mic ? '' : '按播放後會開麥克風，小點點就是你的聲音', W / 2, H / 2); }
 }
+// 每個字什麼時候亮：① 這行的音符數跟字數差不多（中文一字一音）→ 每個字對到一個音的開頭
+// ② 對不上 → 照「人聲真的在唱」的時間分配（人聲停的時候不往前）③ 抓不到人聲 → 整行一起亮
+const isSung = c => /[\p{L}\p{N}]/u.test(c);
+function lineTiming(i) {
+  if (K.lt[i] !== undefined) return K.lt[i];
+  const l = K.lines[i], chars = Array.from(l.text), a = l.t, b = Math.min(K.lines[i + 1]?.t ?? a + 8, a + 12);
+  const sungIdx = chars.map((c, k) => isSung(c) ? k : -1).filter(k => k >= 0), S = sungIdx.length;
+  const notes = (K.notesAll || K.notes).filter(n => n[1] > a - 0.15 && n[0] < b - 0.05).map(n => [Math.max(n[0], a - 0.15), Math.min(n[1], b)]);
+  const times = new Array(chars.length).fill(null);
+  if (!S || !K.timed) return (K.lt[i] = null);
+  let st = null;
+  if (notes.length >= 2 && Math.abs(notes.length - S) / S <= 0.35) {
+    st = sungIdx.map((_, j) => notes[Math.min(notes.length - 1, Math.floor(j * notes.length / S))][0]);
+  } else {
+    const V = notes.reduce((s, n) => s + n[1] - n[0], 0);
+    if (V >= 0.4) {
+      st = sungIdx.map((_, j) => {
+        let need = V * j / S;
+        for (const n of notes) { const d = n[1] - n[0]; if (need <= d) return n[0] + need; need -= d; }
+        return notes[notes.length - 1][1];
+      });
+    }
+  }
+  if (!st) return (K.lt[i] = null);                         // 抓不到人聲：整行一起亮
+  sungIdx.forEach((k, j) => { times[k] = st[j]; });
+  for (let k = 0; k < chars.length; k++) if (times[k] == null) times[k] = k ? times[k - 1] : st[0];   // 標點跟著前一個字
+  return (K.lt[i] = times);
+}
 function drawLyrics(t) {
   if (!K.lines.length) return;
   let i = -1; for (let k = 0; k < K.lines.length; k++) { if (K.lines[k].t <= t + 0.15) i = k; else break; }
   const box = $('#kLyrics'), els = box.children;
   if (i !== K.cur) {
-    if (els[K.cur]) { els[K.cur].classList.remove('cur'); els[K.cur].style.removeProperty('--p'); }
+    if (els[K.cur]) { els[K.cur].classList.remove('cur', 'whole-now'); els[K.cur].querySelectorAll('.c.on').forEach(c => c.classList.remove('on')); }
     box.querySelector('.k-line.next')?.classList.remove('next');
-    K.cur = i;
+    K.cur = i; K.lit = 0;
     els[i + 1]?.classList.add('next');
     if (els[i]) {
       els[i].classList.add('cur');
@@ -452,10 +487,15 @@ function drawLyrics(t) {
       box.scrollTo({ top: top - box.clientHeight * 0.3, behavior: 'smooth' });
     }
   }
-  if (els[i]) {    // 唱到哪個字就填色到哪
-    const a = K.lines[i].t, b = K.lines[i + 1]?.t ?? a + 4;
-    const p = Math.max(0, Math.min(1, (t - a) / Math.max(0.5, (b - a) * 0.92)));
-    els[i].style.setProperty('--p', (p * 100).toFixed(1) + '%');
+  const el = els[i]; if (!el) return;
+  const times = K.lyMode === 'line' ? null : lineTiming(i);
+  el.classList.toggle('whole-now', !times);                  // 整行模式，或這行抓不到人聲 → 整行一起亮
+  if (!times) return;
+  let n = 0; while (n < times.length && times[n] <= t + 0.06) n++;
+  if (n !== K.lit) {
+    const cs = el.children;
+    for (let k = 0; k < cs.length; k++) cs[k].classList.toggle('on', k < n);
+    K.lit = n;
   }
 }
 function showResult(andClose) {
@@ -472,6 +512,47 @@ function showResult(andClose) {
 
 /* ---------- 連續唱準的回饋：GOOD ×1～3 → GREAT ×4 → PERFECT ×5 以上 ---------- */
 const COMBO = { great: 4, perfect: 5, need: 0.5 };      // 一個音唱準一半以上就算這個音唱中
+K.lyMode = LS.get('kLyMode') || 'char';
+K.mon = LS.get('kMon') || 'off'; K.monVol = +(LS.get('kMonVol') || 1);
+// 耳返：麥克風 → （乾聲＋KTV 回音）→ 耳機
+function reverbIR(ctx, sec = 1.8) {
+  const len = Math.floor(ctx.sampleRate * sec), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) { const t = i / ctx.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-3.2 * t) * (t < 0.012 ? t / 0.012 : 1); }
+  }
+  return ir;
+}
+function buildMonitor(mc, src) {
+  try {
+    const mon = mc.createGain(), wet = mc.createGain(), conv = mc.createConvolver(), dry = mc.createGain();
+    conv.buffer = reverbIR(mc);
+    src.connect(dry); dry.connect(mon);
+    src.connect(conv); conv.connect(wet); wet.connect(mon);
+    mon.connect(mc.destination);
+    K.monNodes = { mon, wet }; applyMon();
+  } catch (e) { console.warn(e); K.monNodes = null; }
+}
+function applyMon() {
+  const n = K.monNodes; if (!n || !K.micCtx) return;
+  const t = K.micCtx.currentTime;
+  n.mon.gain.setTargetAtTime(K.mon === 'off' ? 0 : K.monVol * 1.6, t, 0.03);
+  n.wet.gain.setTargetAtTime(K.mon === 'echo' ? 0.5 : 0, t, 0.03);
+}
+function setMon(mode) {
+  K.mon = mode; LS.set('kMon', mode);
+  if (mode !== 'off' && !K.mic) startMic();
+  applyMon();
+  if (mode !== 'off') toast('🎧 請戴耳機（有線的延遲最小）。沒戴耳機，喇叭和麥克風會互相放大一直嗡嗡叫', 4500);
+}
+document.addEventListener('click', e => {
+  const m = e.target.closest('#kMonSeg button'), l = e.target.closest('#kLyModeSeg button');
+  if (!m && !l) return;
+  e.stopPropagation();
+  const b = m || l; b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  if (m) setMon(b.dataset.v);
+  if (l) { K.lyMode = b.dataset.v; LS.set('kLyMode', K.lyMode); K.cur = -1; renderKLyrics(); }
+}, true);
 K.combo = 0; K.best = 0; K.ns = { i: -1, tot: 0, hit: 0 };
 function noteIdxAt(t) { for (let i = 0; i < K.notes.length; i++) { const n = K.notes[i]; if (n[0] > t) break; if (t < n[1]) return i; } return -1; }
 function comboFeed(t, shown) {
@@ -648,6 +729,9 @@ async function micTest() {
 /* 從播放器直接去唱 */
 $('#kSingBtn')?.addEventListener('click', () => { if (P.item) { LS.set('stmode', 'k'); openKaraoke(P.item.id); } });
 
-document.addEventListener('input', e => { if (e.target.id === 'kVolR') { K.vol = +e.target.value; LS.set('kVol', String(K.vol)); applyVol(); } });
+document.addEventListener('input', e => {
+  if (e.target.id === 'kVolR') { K.vol = +e.target.value; LS.set('kVol', String(K.vol)); applyVol(); }
+  if (e.target.id === 'kMonVolR') { K.monVol = +e.target.value; LS.set('kMonVol', String(K.monVol)); applyMon(); }
+});
 window.openKaraoke = openKaraoke; window.K = K; window.__kCombo = { comboFeed, judgeNote };
 })();
