@@ -158,7 +158,7 @@ function transSheet() {
 function render() {
   const tr = LY.showTrans ? curTrans() : null;
   lyList.innerHTML = LY.lines.map((l, i) => `<div class="ly-line${l.text ? '' : ' gap'}" data-i="${i}"><div class="ly-o">${esc(l.text) || '&nbsp;'}</div>${tr && tr[i] ? `<div class="ly-t">${esc(tr[i])}</div>` : ''}</div>`).join('');
-  $('#lyNote').textContent = LY.timed ? `歌詞來源：${LY.rec.src}` : `歌詞來源：${LY.rec.src}（沒有時間軸，位置是估的）`;
+  $('#lyNote').innerHTML = `📝 ${esc(LY.rec.name || LY.rec.src || '')}${LY.timed ? '' : '（沒有時間軸，位置是估的）'}　<u>不對？點我換</u>`;
   transBtn();
   LY.cur = -1; tick(true);
 }
@@ -210,6 +210,7 @@ function setBig(on) {
 $('#lyBig').onclick = e => { e.stopPropagation(); setBig(!LY.big); };
 $('#lyTrans').onclick = e => { e.stopPropagation(); transSheet(); };
 $('#lyMore').onclick = e => { e.stopPropagation(); lyricsMenu(); };
+$('#lyNote').onclick = e => { e.stopPropagation(); lyricsMenu(); };
 $('#lyBtn').onclick = () => {
   if (!P.item) return;
   if (LY.lines.length) return showLyrics(lyBox.hidden);
@@ -256,15 +257,20 @@ function lyricsMenu() {
   openSheet(`<h4>📝 歌詞：${esc(m.title)}</h4>
     ${has ? `<p class="hint" style="padding:0 20px">目前的歌詞：${esc(LY.rec?.name || LY.rec?.src || '')}</p>` : '<p class="hint" style="padding:0 20px">這首歌還沒有歌詞。</p>'}
     ${has ? `<button class="sheet-item" data-a="toggle">${lyBox.hidden ? '👁 顯示歌詞' : '🙈 隱藏歌詞'}</button>` : ''}
-    <button class="sheet-item" data-a="again">🔄 重新上網找歌詞</button>
-    <button class="sheet-item" data-a="q">🔎 輸入歌名／歌手再找（找錯或找不到時）</button>
+    <button class="sheet-item ph-big" data-a="pick">🔎 歌詞不對？上網搜尋，自己挑正確的</button>
+    <button class="sheet-item" data-a="again">🔄 讓 App 自動重新找一次</button>
     <button class="sheet-item" data-a="file">📂 從手機檔案載入歌詞（.lrc／.txt）</button>
     <button class="sheet-item" data-a="paste">📋 貼上歌詞</button>
     ${has ? '<button class="sheet-item danger" data-a="del">🗑 移除這首歌的歌詞</button>' : ''}
     <button class="sheet-item" data-a="no">關閉</button>`, a => {
     if (a === 'toggle') showLyrics(lyBox.hidden);
     if (a === 'again') loadLyrics(m, { force: true });
-    if (a === 'q') promptSheet('輸入歌名（可以加歌手，例如：周杰倫 晴天）', guesses(m.title).clean, q => { if (q.trim()) loadLyrics(m, { force: true, q: q.trim() }); });
+    if (a === 'pick') lyricsPicker({
+      title: m.title || m.filename, dur: m.duration, cur: has ? (LY.rec?.name || LY.rec?.src || '') : '',
+      onUse: async rec => { await DB.put('kv', rec, lyrKey(m.id)); if (P.item?.id === m.id) { LY.id = m.id; applyRec(m, rec); showLyrics(true); } toast('✅ 已換成：' + rec.name, 3000); },
+      onFile: () => { const i = $('#lyFile'); i.value = ''; i.click(); },
+      onPaste: () => pasteSheet(m),
+    });
     if (a === 'file') { const i = $('#lyFile'); i.value = ''; i.click(); }
     if (a === 'paste') pasteSheet(m);
     if (a === 'del') { DB.put('kv', { none: true, at: Date.now() + 3650 * 864e5 }, lyrKey(m.id)); LY.lines = []; showLyrics(false); lyState('none'); toast('已移除歌詞'); }

@@ -43,7 +43,7 @@ async function renderLib() {
   box.innerHTML = list.map(s => {
     const n = HK.q.indexOf(s.id);
     return `<div class="song" data-id="${s.id}">
-      <div class="s-txt"><b>${esc(s.title)}</b><small>${esc(s.artist || '')}${s.artist ? ' · ' : ''}${fmtTime(s.duration)}${s.lyr === true ? ' · 📝 有歌詞' : s.lyr === false ? ' · 沒找到歌詞' : ''}</small></div>
+      <div class="s-txt"><b>${esc(s.title)}</b><small>${esc(s.artist || '')}${s.artist ? ' · ' : ''}${fmtTime(s.duration)}${s.lyr === true ? ` · 📝 ${esc(s.lyrName || '有歌詞')}` : s.lyr === false ? ' · 沒找到歌詞' : ''}</small></div>
       ${n >= 0 ? `<span class="s-inq">已點 #${n + 1}</span>` : ''}
       <button class="s-add" data-a="add">＋點歌</button>
       <button class="s-more" data-a="more">⋯</button></div>`;
@@ -70,7 +70,7 @@ function songMenu(s) {
     <button class="sheet-item" data-a="add">＋ 點歌（排到最後）</button>
     <button class="sheet-item" data-a="top">⏫ 插播（下一首就唱）</button>
     <button class="sheet-item" data-a="ren">🔤 改歌名／歌手</button>
-    <button class="sheet-item" data-a="lyr">📝 重新上網找歌詞</button>
+    <button class="sheet-item" data-a="lyr">📝 換歌詞（歌詞不對時：上網搜尋自己挑／貼上／從檔案）</button>
     <button class="sheet-item danger" data-a="del">🗑 從歌庫刪除</button>`, async a => {
     if (a === 'sing') { addToQueue(s.id, true); startQueue(s.id); }
     if (a === 'add') addToQueue(s.id);
@@ -81,7 +81,7 @@ function songMenu(s) {
       await DB.del('kv', lyrKey(s.id)); s.lyr = undefined; await DB.put('songs', s, s.id);
       renderLib(); lyricsWorker();
     });
-    if (a === 'lyr') { await DB.del('kv', lyrKey(s.id)); s.lyr = undefined; await DB.put('songs', s, s.id); renderLib(); lyricsWorker(true); }
+    if (a === 'lyr') songLyrics(s);
     if (a === 'del') openSheet(`<h4>刪除「${esc(s.title)}」？</h4><p class="hint" style="padding:0 20px">只會從居家KTV 刪除，手機「檔案」App 裡的原始檔不會被刪。</p>
       <button class="sheet-item danger" data-a="y">刪除</button><button class="sheet-item" data-a="n">取消</button>`, async x => {
       if (x !== 'y') return;
@@ -90,6 +90,38 @@ function songMenu(s) {
     });
   });
 }
+
+// 換歌詞：上網搜尋自己挑、從檔案、貼上
+async function songLyrics(s) {
+  const cur = await DB.get('kv', lyrKey(s.id)).catch(() => null);
+  const save = async (rec, msg) => {
+    await DB.put('kv', rec, lyrKey(s.id)); await onLyricsChanged(s.id);
+    if (K.m && K.m.id === s.id && !$('#karaoke').hidden) window.kLoadLyrics(K.m);
+    toast(msg, 3000);
+  };
+  const fromText = (txt, src) => {
+    txt = String(txt || '').replace(/^﻿/, ''); if (!txt.trim()) return toast('沒有歌詞內容');
+    const timed = /\[\d{1,3}:\d{1,2}/.test(txt);
+    save({ src, synced: timed ? txt : '', plain: timed ? '' : txt, name: src, at: Date.now() }, '✅ 已載入歌詞');
+  };
+  lyricsPicker({
+    title: s.artist ? `${s.artist} ${s.title}` : s.title, dur: s.duration, cur: cur && !cur.none ? cur.name : '',
+    onUse: rec => save(rec, '✅ 已換成：' + rec.name),
+    onFile: () => {
+      const i = $('#libLyFile'); i.value = '';
+      i.onchange = async () => { const f = i.files[0]; if (!f) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } fromText(t, f.name); };
+      i.click();
+    },
+    onPaste: () => openSheet(`<h4>📋 貼上「${esc(s.title)}」的歌詞</h4><p class="hint" style="padding:0 20px">一行一句；有 [00:12.30] 時間的歌詞會跟著亮。</p><div class="sheet-input"><textarea id="libPaste" rows="8" placeholder="在這裡貼上歌詞"></textarea></div><button class="sheet-item" data-a="ok">✅ 使用</button><button class="sheet-item" data-a="no">取消</button>`,
+      x => { if (x === 'ok') fromText($('#libPaste').value, '自己貼上的'); }),
+  });
+}
+// 歌詞換了：更新歌庫上顯示的歌詞名稱
+window.onLyricsChanged = async id => {
+  const s = HK.song(id); if (!s) return;
+  const r = await DB.get('kv', lyrKey(id)).catch(() => null);
+  s.lyr = !!(r && !r.none); s.lyrName = s.lyr ? (r.name || r.src || '') : ''; await DB.put('songs', s, s.id); renderLib();
+};
 
 /* ---------- 待播 ---------- */
 function renderQueue() {
@@ -207,10 +239,10 @@ async function lyricsWorker(force) {
     for (const s of HK.songs) {
       if (s.lyr !== undefined && !force) continue;
       const have = await DB.get('kv', lyrKey(s.id)).catch(() => null);
-      if (have) { s.lyr = !have.none; await DB.put('songs', s, s.id); continue; }
+      if (have) { s.lyr = !have.none; s.lyrName = have.none ? '' : (have.name || have.src || ''); await DB.put('songs', s, s.id); continue; }
       const f = await findLyrics(s.artist ? `${s.artist} - ${s.title}` : s.title, s.duration).catch(() => null);
       await DB.put('kv', f ? { ...f, at: Date.now() } : { none: true, at: Date.now() }, lyrKey(s.id));
-      s.lyr = !!f; await DB.put('songs', s, s.id);
+      s.lyr = !!f; s.lyrName = f ? f.name : ''; await DB.put('songs', s, s.id);
       if (HK.tab === 'lib') renderLib();
       await sleep(300);
     }

@@ -306,6 +306,7 @@ async function kLoadLyrics(m, opts = {}) {
     if (opts.force) toast(f ? '✅ 找到歌詞' : '找不到歌詞，可以貼上或從檔案載入', 3000);
   }
   if (K.m !== m) return;
+  kLyWho(rec);
   if (!rec || rec.none) { K.lines = []; renderKLyrics(); if (!$('#kStatus').textContent.startsWith('🎼')) setStatus(''); return; }
   const { lines, timed } = toLines(rec, m.duration);
   K.lines = lines.filter(l => l.text); K.timed = timed; K.cur = -1;
@@ -324,25 +325,28 @@ function renderKLyrics() {
 }
 function kLyricsMenu() {
   const m = K.m; if (!m) return;
-  openSheet(`<h4>📝 歌詞：${esc(m.title)}</h4>
-    <button class="sheet-item" data-a="again">🔄 重新上網找歌詞</button>
-    <button class="sheet-item" data-a="q">🔎 輸入歌名／歌手再找</button>
-    <button class="sheet-item" data-a="file">📂 從手機檔案載入（.lrc／.txt）</button>
-    <button class="sheet-item" data-a="paste">📋 貼上歌詞</button>
-    <button class="sheet-item" data-a="no">關閉</button>`, a => {
-    if (a === 'again') kLoadLyrics(m, { force: true });
-    if (a === 'q') promptSheet('輸入歌名（可以加歌手）', guesses(m.title).clean, q => q.trim() && kLoadLyrics(m, { force: true, q: q.trim() }));
-    if (a === 'file') { $('#kLyFile').value = ''; $('#kLyFile').click(); }
-    if (a === 'paste') openSheet(`<h4>📋 貼上歌詞</h4><div class="sheet-input"><textarea id="kPaste" rows="8" placeholder="一行一句；有 [00:12.30] 時間的歌詞會跟著亮"></textarea></div><button class="sheet-item" data-a="ok">✅ 使用</button><button class="sheet-item" data-a="no">取消</button>`,
-      x => { if (x === 'ok') kUseText(m, $('#kPaste').value, '自己貼上的'); });
+  kLyPicker = lyricsPicker({
+    title: m.title || m.filename, dur: m.duration, cur: K.lyName,
+    onUse: async rec => { await DB.put('kv', rec, lyrKey(m.id)); if (window.onLyricsChanged) window.onLyricsChanged(m.id, true); kLoadLyrics(m); toast('✅ 已換成：' + rec.name, 3000); },
+    onFile: () => { $('#kLyFile').value = ''; $('#kLyFile').click(); },
+    onPaste: () => openSheet(`<h4>📋 貼上歌詞</h4><p class="hint" style="padding:0 20px">一行一句；有 [00:12.30] 時間的歌詞會跟著亮。</p><div class="sheet-input"><textarea id="kPaste" rows="8" placeholder="在這裡貼上歌詞"></textarea></div><button class="sheet-item" data-a="ok">✅ 使用</button><button class="sheet-item" data-a="no">取消</button>`,
+      x => { if (x === 'ok') kUseText(m, $('#kPaste').value, '自己貼上的'); }),
   });
+}
+let kLyPicker = null;
+function kLyWho(rec) {
+  const b = $('#kLyWho'); if (!b) return;
+  K.lyName = rec && !rec.none ? (rec.name || rec.src || '') : '';
+  b.hidden = false;
+  b.innerHTML = K.lyName ? `📝 歌詞：${esc(K.lyName)}　<u>不對？點我換</u>` : '📝 沒有歌詞　<u>點我找／載入</u>';
 }
 async function kUseText(m, txt, src) {
   if (!String(txt).trim()) return toast('沒有歌詞內容');
   const timed = /\[\d{1,3}:\d{1,2}/.test(txt);
   await DB.put('kv', { src, synced: timed ? txt : '', plain: timed ? '' : txt, name: src, at: Date.now() }, lyrKey(m.id));
-  kLoadLyrics(m); toast('✅ 已載入歌詞');
+  kLoadLyrics(m); if (window.onLyricsChanged) window.onLyricsChanged(m.id, true); toast('✅ 已載入歌詞');
 }
+if ($('#kLyWho')) $('#kLyWho').onclick = kLyricsMenu;
 $('#kLyFile').onchange = async e => { const f = e.target.files[0]; if (!f || !K.m) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } kUseText(K.m, t, f.name); };
 $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   <div class="ph-row" style="padding:4px 20px"><span>🔊 音樂音量</span><input type="range" id="kVolR" min="0.3" max="2" step="0.05" value="${K.vol}" style="flex:1"></div>
@@ -352,7 +356,7 @@ $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>
   <div style="padding:2px 18px 4px"><div class="seg small" id="kMonSeg"><button data-v="off" class="${K.mon === 'off' ? 'active' : ''}">不聽自己</button><button data-v="on" class="${K.mon === 'on' ? 'active' : ''}">聽自己</button><button data-v="echo" class="${K.mon === 'echo' ? 'active' : ''}">聽自己＋KTV 回音</button></div></div>
   <div class="ph-row" style="padding:2px 20px"><span>🎤 我的音量</span><input type="range" id="kMonVolR" min="0" max="2" step="0.05" value="${K.monVol}" style="flex:1"></div>
   <button class="sheet-item" data-a="mict">🎙 麥克風測試（收不到聲音時用）</button>
-  <button class="sheet-item" data-a="lyr">📝 歌詞（重新找／貼上／從檔案）</button>
+  <button class="sheet-item" data-a="lyr">📝 換歌詞（上網搜尋自己挑／貼上／從檔案）</button>
   <button class="sheet-item" data-a="re">🎼 重新分析音高線</button>
   <p class="hint" style="padding:0 20px">「去人聲」是把左右聲道相減，拿掉錄在正中間的人聲；有些歌會殘留一點人聲或回音，單聲道的歌沒辦法去。音高線是從歌曲自動抓的，僅供參考。</p>`, async a => {
   if (a === 'lyr') kLyricsMenu();

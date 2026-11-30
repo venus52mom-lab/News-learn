@@ -155,3 +155,16 @@ main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
   .karaoke .k-ctl .k-play svg{width:22px;height:22px}
   .karaoke .k-combo{font-size:4vw}
 }
+
+/* 換歌詞 */
+.k-lywho{display:block;margin:0 auto 4px;max-width:92%;padding:3px 12px;border-radius:12px;background:rgba(255,255,255,.08);color:rgba(255,255,255,.72);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k-lywho u{color:#ffd84d;text-decoration:none;font-weight:700}
+.lp-res{padding:0 12px}
+.lp-msg{text-align:center;color:#777;font-size:14px;padding:8px}
+.lp-item{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border:1px solid #e2e2e2;border-radius:12px;background:#fafafa;color:#111}
+.lp-item b{font-size:16px}.lp-item span{font-size:13px;color:#555}
+.lp-item small{font-size:12px;color:#888}.lp-item small em{color:#13a35a;font-style:normal;font-weight:700}
+.lp-item i{font-style:normal;font-size:12.5px;color:#666;margin-top:3px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.lp-pre{padding:6px 8px;font-size:15px}
+.lp-text{margin-top:8px;max-height:42vh;overflow-y:auto;padding:10px;border-radius:10px;background:#f4f4f6;font-size:15px;line-height:1.7;color:#222}
+@media (orientation: landscape) and (max-height:600px){.karaoke .k-lywho{font-size:11px;margin-bottom:1px;padding:1px 10px}}

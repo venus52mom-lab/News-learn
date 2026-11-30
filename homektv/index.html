@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261130a">
+<link rel="stylesheet" href="styles.css?v=20261130b">
 </head>
 <body>
 <header class="top">
@@ -29,6 +29,7 @@
   <section class="page" id="p-lib">
     <div class="search"><input id="libSearch" placeholder="🔎 搜尋歌名或歌手" autocomplete="off"></div>
     <p class="hint" id="libCount" style="padding:0 16px"></p>
+    <p class="hint" style="padding:0 16px;margin-top:-6px">歌詞配錯了？按歌名右邊的「⋯ → 📝 換歌詞」，或唱歌時點歌名下面的「不對？點我換」。</p>
     <div id="libList"></div>
   </section>
 
@@ -89,6 +90,7 @@
 
 <input type="file" id="fileIn" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.mp4" multiple hidden>
 <div id="kList" hidden></div>
+<input type="file" id="libLyFile" accept=".lrc,.txt,text/plain" hidden>
 
 <div class="karaoke" id="karaoke" hidden>
   <div class="k-top">
@@ -96,6 +98,7 @@
     <div class="k-ttl"><b id="kTitle"></b><small id="kTime">00:00 / 00:00</small></div>
     <button class="icon-btn" id="kMore" aria-label="更多">⋯</button>
   </div>
+  <button class="k-lywho" id="kLyWho" hidden></button>
   <div class="k-next" id="kNext" hidden></div>
   <div class="k-grade"><i id="kGradeBar"></i><span>D</span><span>C</span><span>B</span><span>A</span><span>S</span><span>SS</span><span>SSS</span><b id="kScore">0</b></div>
   <div class="k-pitchwrap"><canvas id="kPitch"></canvas><div class="k-combo" id="kCombo"></div></div>
@@ -116,10 +119,11 @@
 <div class="sheet" id="sheet" hidden></div>
 <div class="toast" id="toast"></div>
 
-<script src="core.js?v=20261130a"></script>
-<script src="lyrics-core.js?v=20261130a"></script>
-<script src="melody.js?v=20261130a"></script>
-<script src="karaoke.js?v=20261130a"></script>
-<script src="app.js?v=20261130a"></script>
+<script src="core.js?v=20261130b"></script>
+<script src="lyrics-core.js?v=20261130b"></script>
+<script src="lyrics-pick.js?v=20261130b"></script>
+<script src="melody.js?v=20261130b"></script>
+<script src="karaoke.js?v=20261130b"></script>
+<script src="app.js?v=20261130b"></script>
 </body>
 </html>
