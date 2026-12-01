@@ -380,3 +380,25 @@ window.addEventListener('resize', () => setTimeout(() => {
   const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
   box.scrollTo({ top: top - box.clientHeight * 0.3 });
 }, 350));
+
+/* ---------- 有新版本時提示更新（App 一直開著也會知道） ---------- */
+let updShown = false;
+async function checkUpdate() {
+  if (updShown || !navigator.onLine) return;
+  try {
+    const r = await fetch('index.html?chk=' + Date.now(), { cache: 'no-store' });
+    const v = ((await r.text()).match(/core\.js\?v=([\w]+)/) || [])[1];
+    if (!v || v === APP_VER) return;
+    updShown = true;
+    const b = document.createElement('button');
+    b.className = 'upd-bar'; b.innerHTML = '🔄 有新版本，<b>點這裡更新</b>';
+    b.onclick = () => location.reload();
+    document.body.appendChild(b);
+    // 沒在唱歌就直接更新
+    if ($('#karaoke').hidden) setTimeout(() => { if ($('#karaoke').hidden) location.reload(); }, 1500);
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+setTimeout(checkUpdate, 3000);
+setInterval(checkUpdate, 5 * 60 * 1000);
+$('#verLine') && ($('#verLine').textContent = '版本 ' + APP_VER);

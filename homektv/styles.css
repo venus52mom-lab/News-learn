@@ -207,3 +207,4 @@ main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 
 .k-lywho,.k-next{flex-shrink:0;line-height:1.45}
 .karaoke .k-line{cursor:pointer}
+.upd-bar{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:200;padding:9px 16px;border-radius:20px;background:#ffd84d;color:#1a1036;font-weight:700;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.4)}
