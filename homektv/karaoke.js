@@ -650,8 +650,9 @@ function drawLyrics(t) {
   let i = -1; for (let k = 0; k < K.lines.length; k++) { if (K.lines[k].t <= t + 0.15) i = k; else break; }
   const box = $('#kLyrics'), els = box.children;
   if (i !== K.cur) {
-    if (els[K.cur]) { els[K.cur].classList.remove('cur', 'whole-now'); els[K.cur].querySelectorAll('.c.on').forEach(c => c.classList.remove('on')); }
-    box.querySelector('.k-line.next')?.classList.remove('next');
+    // 把所有亮著的行都恢復原狀（點歌詞跳到別的地方時，舊的那行也要變回來）
+    box.querySelectorAll('.k-line.cur, .k-line.whole-now, .k-line.next').forEach(e => e.classList.remove('cur', 'whole-now', 'next'));
+    box.querySelectorAll('.c.on').forEach(c => c.classList.remove('on'));
     K.cur = i; K.lit = 0;
     els[i + 1]?.classList.add('next');
     if (els[i]) {
