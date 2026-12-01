@@ -346,6 +346,15 @@ async function kUseText(m, txt, src) {
   await DB.put('kv', { src, synced: timed ? txt : '', plain: timed ? '' : txt, name: src, at: Date.now() }, lyrKey(m.id));
   kLoadLyrics(m); if (window.onLyricsChanged) window.onLyricsChanged(m.id, true); toast('✅ 已載入歌詞');
 }
+// 點一行歌詞：音樂跳到那一行開始的地方
+$('#kLyrics').addEventListener('click', e => {
+  const r = e.target.closest('.k-line'); if (!r || !K.el || !K.lines.length) return;
+  const l = K.lines[+r.dataset.i]; if (!l) return;
+  K.el.currentTime = Math.max(0, l.t - 0.3);
+  K.cur = -1; K.combo = 0;
+  if (K.el.paused) $('#kPlay').click();
+  toast(K.timed ? `⏩ 跳到「${l.text.length > 14 ? l.text.slice(0, 14) + '…' : l.text}」` : '⏩ 這份歌詞沒有時間軸，跳到的位置是估的', 1600);
+});
 if ($('#kLyWho')) $('#kLyWho').onclick = kLyricsMenu;
 $('#kLyFile').onchange = async e => { const f = e.target.files[0]; if (!f || !K.m) return; let t = await f.text(); if (/�/.test(t)) { try { t = new TextDecoder('big5').decode(await f.arrayBuffer()); } catch {} } kUseText(K.m, t, f.name); };
 $('#kMore').onclick = () => openSheet(`<h4>${esc(K.m?.title || '')}</h4>

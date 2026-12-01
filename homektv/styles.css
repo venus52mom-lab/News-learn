@@ -204,3 +204,6 @@ main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 .song.q .s-txt{cursor:pointer}
 .song.q:active{background:rgba(255,255,255,.06)}
 .sheet-item.ph-big,.sheet-item.btnlike{width:calc(100% - 32px)}
+
+.k-lywho,.k-next{flex-shrink:0;line-height:1.45}
+.karaoke .k-line{cursor:pointer}

@@ -1,6 +1,6 @@
 /* 居家KTV 共用小工具：資料存在手機（IndexedDB），不佔 GitHub 空間 */
 'use strict';
-const APP_VER = '20261201c';
+const APP_VER = '20261201d';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
