@@ -339,7 +339,7 @@ async function startRec(kind='audio',target=null){
   catch(e){cleanup();const denied=e&&(e.name==='NotAllowedError'||e.name==='SecurityError');
     modal({title:denied?(kind==='video'?'需要相機和麥克風權限':'需要麥克風權限'):'相機或麥克風暫時無法使用',text:denied?'請到「設定 › Safari › 相機／麥克風」允許此網站使用，然後再試一次。':'可能有其他 App 正在使用相機或麥克風，請關掉後再試一次。\n（'+(e&&e.name||'')+' '+(e&&e.message||'')+'）'});return}
   $('#sheet').className='recbar';$('#mask').classList.add('recm');
-  $('#sheet').innerHTML=`${kind==='video'?`<div class="pvw"><video id="pv" muted playsinline autoplay></video><button class="flip" id="flipB" aria-label="切換鏡頭">${FLIP}</button></div>`:''}<div class="recrow"><button class="x" id="cancelB" aria-label="取消不儲存">${XICON}</button><span class="dot" id="dot"></span><span class="clock" id="clk">0:00</span><canvas id="meter"></canvas><button class="x" id="blkB" aria-label="黑畫面"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button><button class="stop" id="stopB">STOP</button></div>`;
+  $('#sheet').innerHTML=`${kind==='video'?`<div class="pvw"><video id="pv" muted playsinline autoplay></video><button class="flip" id="flipB" aria-label="切換鏡頭">${FLIP}</button></div>`:''}<div class="recrow"><button class="x" id="cancelB" aria-label="取消不儲存">${XICON}</button><span class="dot" id="dot"></span><span class="clock" id="clk">0:00</span><span style="flex:1"></span><button class="x" id="blkB" aria-label="黑畫面"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button><button class="stop" id="stopB">STOP</button></div>`;
   $('#mask').hidden=false;$('#mask').onclick=null;
   $('#cancelB').onclick=()=>stopRec(true);
   $('#blkB').onclick=()=>{if(!recording){toast('開始錄之後才能切黑畫面');return}blackOn()};
@@ -404,6 +404,7 @@ async function beginRec(){
   tick=setInterval(()=>{const c=$('#clk');if(c)c.textContent=fmtDur((Date.now()-startT)/1000)},250);
 }
 function meter(){
+  if(!$('#meter'))return;
   try{
     actx=new (window.AudioContext||window.webkitAudioContext)();const an=actx.createAnalyser();an.fftSize=256;actx.createMediaStreamSource(aStream).connect(an);
     const cv=$('#meter'),g=cv.getContext('2d'),buf=new Uint8Array(an.frequencyBinCount),hist=[];
@@ -824,7 +825,7 @@ document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-12-01a';
+const VER='2026-12-01b';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
