@@ -137,7 +137,21 @@ function renderQueue() {
     <button data-a="top" title="插播">⏫</button><button data-a="up">↑</button><button data-a="down">↓</button><button data-a="rm">✕</button></div>`; }).join('');
 }
 $('#qList').onclick = e => {
-  const b = e.target.closest('[data-a]'), row = e.target.closest('.song'); if (!b || !row) return;
+  const b = e.target.closest('[data-a]'), row = e.target.closest('.song'); if (!row) return;
+  // 點歌名那一行（不是右邊的按鈕）：問要不要現在唱這首
+  if (!b) {
+    const id = HK.q[+row.dataset.i], s = HK.song(id); if (!s) return;
+    return openSheet(`<h4>🎤 現在唱這首嗎？</h4>
+      <p style="text-align:center;font-size:19px;font-weight:800;margin:4px 20px 2px">${s.type === 'yt' ? '<i class="yt-tag">▶ YT</i> ' : ''}${esc(s.title)}</p>
+      ${s.artist ? `<p class="hint" style="text-align:center;margin:0">${esc(s.artist)}</p>` : ''}
+      <button class="sheet-item ph-big" data-a="go">▶ 確定，馬上唱</button>
+      <button class="sheet-item" data-a="no">取消</button>`, x => {
+      if (x !== 'go') return;
+      HK.q.unshift(...HK.q.splice(HK.q.indexOf(id), 1));   // 移到第一首，唱完再接原本的順序
+      saveQ(); updBadge(); renderQueue();
+      startQueue(id, true);
+    });
+  }
   const i = +row.dataset.i, q = HK.q, a = b.dataset.a;
   if (a === 'up' && i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]];
   if (a === 'down' && i < q.length - 1) [q[i + 1], q[i]] = [q[i], q[i + 1]];
