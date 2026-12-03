@@ -1,5 +1,5 @@
 {
- "time": "2026-12-03 17:16",
+ "time": "2026-12-03 19:56",
  "graph": 0,
  "gap_days": 0,
  "today": 19,
@@ -26,7 +26,7 @@
   "兆豐": 9
  },
  "fails": {},
- "minutes": 0.7,
+ "minutes": 0.1,
  "rows": {
   "USD": 2495,
   "HKD": 2495,
@@ -50,10 +50,5 @@
   "XAU": 5705,
   "XAG": 5702
  },
- "log": [
-  {
-   "url": "https://www.findrate.tw/MYR/",
-   "error": "The read operation timed out"
-  }
- ]
+ "log": []
 }
