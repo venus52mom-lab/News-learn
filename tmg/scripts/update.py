@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""台美金三腳控制台：每天收盤後抓價格 → 算訊號、紙上模擬 → 寫 tmg/data/live.json
+
+資料來源（依序嘗試，抓不到就用上次存的資料並在網頁上提醒）：
+  1. Yahoo Finance（query1 → query2）
+  2. 美股、匯率：Stooq CSV
+  3. 台股（00631L、0050）：證交所 STOCK_DAY
+只用標準函式庫＋numpy。
+"""
+import csv, io, json, os, sys, time, urllib.request, urllib.parse
+from datetime import datetime, timedelta, timezone, date
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
+CACHE = os.path.join(DATA, "px.json")
+OUT = os.path.join(DATA, "live.json")
+TW = timezone(timedelta(hours=8))
+UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_0) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
+
+SYMS = {  # 代號: (Yahoo, Stooq, 證交所, 市場)
+    "00631L": ("00631L.TW", None, "00631L", "TW"),
+    "0050": ("0050.TW", None, "0050", "TW"),
+    "TWII": ("^TWII", None, None, "TW"),
+    "QQQ": ("QQQ", "qqq.us", None, "US"),
+    "TQQQ": ("TQQQ", "tqqq.us", None, "US"),
+    "SOXX": ("SOXX", "soxx.us", None, "US"),
+    "SOXL": ("SOXL", "soxl.us", None, "US"),
+    "GLD": ("GLD", "gld.us", None, "US"),
+    "GLDM": ("GLDM", "gldm.us", None, "US"),
+    "FX": ("TWD=X", "usdtwd", None, "FX"),
+    "IRX": ("^IRX", None, None, "US"),
+}
+PART = {
+    "TW50h": {"name": "00631L 回撤出場", "kind": "tw50", "asset": "00631L", "trade": "00631L", "ccy": "TWD", "cost": 0.004, "band": 0.08, "acct": "元大證券（台股）"},
+    "TXF": {"name": "台指期 2 倍趨勢（150 日線）", "kind": "trend", "sig": "TWII", "n": 150, "asset": "TWII", "trade": "TWII", "lev": 2, "ccy": "TWD", "cost": 0.0005, "band": 0.08, "acct": "元大期貨"},
+    "TQQQ200": {"name": "TQQQ 趨勢（QQQ 200 日線）", "kind": "trend", "sig": "QQQ", "n": 200, "asset": "TQQQ", "trade": "TQQQ", "ccy": "USD", "cost": 0.003, "band": 0.10, "acct": "元大複委託"},
+    "TQQQ150": {"name": "TQQQ 趨勢（QQQ 150 日線）", "kind": "trend", "sig": "QQQ", "n": 150, "asset": "TQQQ", "trade": "TQQQ", "ccy": "USD", "cost": 0.003, "band": 0.10, "acct": "元大複委託"},
+    "SOXL": {"name": "SOXL 趨勢（SOXX 200 日線）", "kind": "trend", "sig": "SOXX", "n": 200, "asset": "SOXL", "trade": "SOXL", "ccy": "USD", "cost": 0.003, "band": 0.10, "acct": "元大複委託"},
+    "GOLD": {"name": "黃金 長抱", "kind": "hold", "asset": "GLD", "trade": "GLDM", "ccy": "USD", "cost": 0.003, "band": 0.15, "acct": "元大複委託"},
+}
+COMBOS = [
+    ("B", "台美金三腳", "00631L 回撤出場 35／TQQQ 趨勢 25／黃金 40", {"TW50h": .35, "TQQQ200": .25, "GOLD": .40}),
+    ("E", "四平八穩加槓", "00631L 回撤出場 31／台指期 2 倍趨勢 25／TQQQ 趨勢 19／黃金 50（總曝險 125%）", {"TW50h": .3125, "TXF": .25, "TQQQ200": .1875, "GOLD": .50}),
+    ("A", "台美科技金", "00631L 回撤出場 30／TQQQ 趨勢 20／黃金 35／SOXL 趨勢 15", {"TW50h": .30, "TQQQ150": .20, "GOLD": .35, "SOXL": .15}),
+    ("C", "四平八穩", "00631L 回撤出場／台指期 2 倍趨勢／TQQQ 趨勢／黃金 各 25", {"TW50h": .25, "TXF": .25, "TQQQ200": .25, "GOLD": .25}),
+    ("D", "台股雙引擎金", "00631L 回撤出場 40／台指期 2 倍趨勢 15／黃金 30／SOXL 趨勢 15", {"TW50h": .40, "TXF": .15, "GOLD": .30, "SOXL": .15}),
+]
+
+
+def month_starts(k):
+    d = datetime.now(TW).date().replace(day=1); out = []
+    for _ in range(k):
+        out.append(d); d = (d - timedelta(days=1)).replace(day=1)
+    return out
+
+
+def get(url, timeout=25):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def yahoo(sym):
+    last = None
+    for host in ("query1", "query2"):
+        for attempt in range(2):
+            try:
+                q = urllib.parse.urlencode({"range": "5y", "interval": "1d", "includeAdjustedClose": "true"})
+                j = json.loads(get(f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?{q}"))["chart"]["result"][0]
+                off = j["meta"].get("gmtoffset", 0)
+                qt = j["indicators"]["quote"][0]
+                adj = (j["indicators"].get("adjclose") or [{}])[0].get("adjclose") or qt["close"]
+                out = {}
+                for t, c, a in zip(j["timestamp"], qt["close"], adj):
+                    if c is None:
+                        continue
+                    d = datetime.fromtimestamp(t + off, timezone.utc).strftime("%Y-%m-%d")
+                    out[d] = (float(c), float(a if a is not None else c))
+                if len(out) < 20:
+                    raise RuntimeError("資料太少")
+                return out
+            except Exception as e:
+                last = e
+                time.sleep(8 if "429" in str(e) else 3)
+    raise RuntimeError(f"Yahoo：{last}")
+
+
+def stooq(sym):
+    txt = get(f"https://stooq.com/q/d/l/?s={sym}&i=d").decode()
+    out = {}
+    for row in csv.DictReader(io.StringIO(txt)):
+        try:
+            c = float(row["Close"]); out[row["Date"]] = (c, c)
+        except Exception:
+            pass
+    if len(out) < 20:
+        raise RuntimeError("Stooq 資料太少")
+    return out
+
+
+def twse(code):
+    out = {}
+    for m in month_starts(3):
+        j = json.loads(get(f"https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date={m:%Y%m%d}&stockNo={code}&response=json"))
+        for r in j.get("data") or []:
+            y, mo, dd = r[0].split("/")
+            c = float(r[6].replace(",", ""))
+            out[f"{int(y) + 1911}-{mo}-{dd}"] = (c, c)
+        time.sleep(1)
+    if not out:
+        raise RuntimeError("證交所沒有資料")
+    return out
+
+
+def nasdaq(sym):
+    j = json.loads(get(f"https://api.nasdaq.com/api/quote/{sym}/historical?assetclass=etf&fromdate={(date.today() - timedelta(days=200)):%Y-%m-%d}&limit=200"))
+    out = {}
+    for r in j["data"]["tradesTable"]["rows"]:
+        m, d, y = r["date"].split("/")
+        c = float(r["close"].replace("$", "").replace(",", ""))
+        out[f"{y}-{m}-{d}"] = (c, c)
+    if len(out) < 20:
+        raise RuntimeError("Nasdaq 資料太少")
+    return out
+
+
+def bot_fx(_):
+    """台灣銀行今天的美元即期匯率（只有一天，接在舊資料後面）"""
+    txt = get("https://rate.bot.com.tw/xrt/flcsv/0/day").decode("utf-8-sig")
+    for row in csv.reader(io.StringIO(txt)):
+        if row and row[0].strip() == "USD":
+            nums = [float(x) for x in row[1:] if x.strip().replace(".", "", 1).isdigit()]
+            spot = [x for x in nums if 25 < x < 40]
+            if spot:
+                v = (min(spot) + max(spot)) / 2
+                return {datetime.now(TW).strftime("%Y-%m-%d"): (v, v)}
+    raise RuntimeError("台銀匯率格式不同")
+
+
+def twse_index(_):
+    out = {}
+    for m in month_starts(9):
+        j = json.loads(get(f"https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={m:%Y%m%d}&response=json"))
+        for r in j.get("data") or []:
+            y, mo, dd = r[0].split("/")
+            c = float(r[4].replace(",", ""))
+            out[f"{int(y) + 1911}-{mo}-{dd}"] = (c, c)
+        time.sleep(1)
+    if len(out) < 20:
+        raise RuntimeError("證交所指數資料太少")
+    return out
+
+
+def load_cache():
+    try:
+        return json.load(open(CACHE))
+    except Exception:
+        return {}
+
+
+def fetch_all():
+    cache = load_cache()
+    status = {}
+    for k, (ysym, ssym, tcode, mkt) in SYMS.items():
+        got, src, errs = None, None, []
+        srcs = [("Yahoo", yahoo, ysym), ("Stooq", stooq, ssym), ("證交所", twse, tcode)]
+        if mkt == "US" and ssym:
+            srcs.append(("Nasdaq", nasdaq, k))
+        if k == "FX":
+            srcs.append(("台灣銀行", bot_fx, k))
+        if k == "TWII":
+            srcs.append(("證交所", twse_index, k))
+        for nm, fn, arg in srcs:
+            if not arg:
+                continue
+            try:
+                got = fn(arg); src = nm; break
+            except Exception as e:
+                errs.append(f"{nm}：{str(e)[:80]}")
+        old = cache.get(k, {"d": [], "c": [], "a": []})
+        merged = {d: (c, a) for d, c, a in zip(old["d"], old["c"], old["a"])}
+        if got:
+            # 只有收盤價的來源（Stooq、證交所）沒有還原股價：用重疊日期的比例接回
+            if src != "Yahoo" and merged:
+                common = [d for d in got if d in merged]
+                if common:
+                    d0 = common[-1]; ratio = merged[d0][1] / merged[d0][0]
+                    got = {d: (c, c * ratio) for d, (c, _) in got.items()}
+            merged.update(got)
+        ds = sorted(merged)[-1400:]
+        cache[k] = {"d": ds, "c": [merged[d][0] for d in ds], "a": [merged[d][1] for d in ds]}
+        status[k] = {"ok": bool(got), "src": src, "last": ds[-1] if ds else None, "err": errs if not got else [], "mkt": mkt}
+        time.sleep(2)
+    json.dump(cache, open(CACHE, "w"), separators=(",", ":"))
+    return cache, status
+
+
+# ---------------- 訊號（跟 20 年回測同一套） ----------------
+def signal(kind, c, n=None):
+    c = np.asarray(c, float); L = len(c)
+    if kind == "hold":
+        return np.ones(L)
+    def roll_mean(w):
+        out = np.full(L, np.nan); cs = np.cumsum(np.insert(c, 0, 0))
+        out[w - 1:] = (cs[w:] - cs[:-w]) / w
+        return out
+    if kind == "trend":
+        ma = roll_mean(n)
+        return np.where(np.isnan(ma), 0.0, (c > ma).astype(float))
+    ma20 = roll_mean(20)
+    hi60 = np.array([c[max(0, i - 59):i + 1].max() for i in range(L)])
+    el = c > np.nan_to_num(ma20, nan=np.inf)
+    xl = c / hi60 - 1 < -0.15
+    st, out = 0, np.zeros(L)
+    for i in range(L):
+        if st and xl[i]:
+            st = 0
+        elif not st and el[i]:
+            st = 1
+        out[i] = 0.5 if (xl[i] and el[i]) else float(st)
+    return out
+
+
+def levels(j, c):
+    """最新收盤的觸發價和距離"""
+    sp = PART[j]; c = np.asarray(c, float); x = float(c[-1])
+    if sp["kind"] == "hold":
+        return {"c": x}
+    if sp["kind"] == "trend":
+        ma = float(c[-sp["n"]:].mean())
+        return {"c": x, "ma": ma, "gap": x / ma - 1}
+    ma20 = float(c[-20:].mean()); hi60 = float(c[-60:].max())
+    return {"c": x, "ma20": ma20, "hi60": hi60, "stop": hi60 * 0.85, "dd": x / hi60 - 1, "gap20": x / ma20 - 1}
+
+
+def why(j, lv, e):
+    sp = PART[j]
+    if sp["kind"] == "hold":
+        return "長期持有，不看訊號；每月第一個交易日偏離目標超過 15% 才調回"
+    if sp["kind"] == "trend":
+        sym = {"TWII": "加權指數", "QQQ": "QQQ", "SOXX": "SOXX"}[sp["sig"]]
+        return (f"{sym} 收 {lv['c']:,.2f}，{sp['n']} 日線 {lv['ma']:,.2f}（{lv['gap'] * 100:+.1f}%）→ "
+                + (f"持有中；哪天收盤跌破 {sp['n']} 日線（約 {lv['ma']:,.2f}）就出場" if e > 0 else f"空手；哪天收盤站上 {sp['n']} 日線（約 {lv['ma']:,.2f}）就進場"))
+    return (f"00631L 收 {lv['c']:,.2f}，20 日線 {lv['ma20']:,.2f}，60 日高 {lv['hi60']:,.2f}（離高點 {lv['dd'] * 100:+.1f}%）→ "
+            + ({1: f"全倉；收盤跌到 {lv['stop']:,.2f}（60 日高 −15%）以下就減碼／出場",
+                0.5: f"半倉：離高點超過 −15% 但還在 20 日線上；收盤跌破 20 日線（約 {lv['ma20']:,.2f}）就全部出場"}.get(e)
+               or f"空手；哪天收盤站上 20 日線（約 {lv['ma20']:,.2f}）就進場"))
+
+
+def series(cache, k, use="a"):
+    s = cache.get(k) or {"d": [], "c": [], "a": []}
+    return dict(zip(s["d"], s[use]))
+
+
+def sim(cache, key, nm, desc, W):
+    """紙上模擬（本金＝1）：每天收盤算訊號、隔天照新部位；每月第一個交易日偏離超過門檻就調回比例"""
+    L = sum(W.values())
+    need = sorted({PART[j]["asset"] for j in W} | {PART[j].get("sig") for j in W if PART[j].get("sig")})
+    if any(len(cache.get(a, {}).get("d") or []) < 260 for a in need) or not cache.get("FX", {}).get("d"):
+        return None
+    A = {a: series(cache, a) for a in need}
+    C = {a: series(cache, a, "c") for a in need}
+    start = max(min(A[a]) for a in need)
+    days = sorted(d for d in set().union(*[set(A[a]) for a in need]) if d >= start)
+    def ff(m):
+        out, last = [], None
+        for d in days:
+            last = m.get(d, last); out.append(last)
+        return np.array([np.nan if v is None else v for v in out], float)
+    PXa = {a: ff(A[a]) for a in need}
+    fx = ff(series(cache, "FX", "c")); fx = np.where(np.isnan(fx), np.nanmean(fx), fx)
+    irx = ff(series(cache, "IRX", "c")); irx = np.where(np.isnan(irx), 4.0, irx)
+    rfd = irx / 100 / 252
+    n = len(days)
+    # 訊號：每個商品用自己的交易日算（台股收盤後就能更新，不用等美股），再對齊到共同日期
+    SIG, LV, CH = {}, {}, {}
+    for j in W:
+        sp = PART[j]; base = sp.get("sig") or sp["asset"]
+        own_d = cache[base]["d"]; own_c = cache[base]["c"]
+        s = signal(sp["kind"], own_c, sp.get("n"))
+        m = dict(zip(own_d, s))
+        SIG[j] = np.nan_to_num(ff(m), nan=0.0)
+        LV[j] = levels(j, own_c) | {"date": own_d[-1], "hist": [round(x, 4) for x in own_c[-205:]] if sp["kind"] != "hold" else []}
+        # 最近一次訊號改變
+        ch = None
+        for i in range(len(s) - 1, 0, -1):
+            if s[i] != s[i - 1]:
+                ch = {"date": own_d[i], "from": float(s[i - 1]), "to": float(s[i])}; break
+        CH[j] = {"last": ch, "state": float(s[-1]), "prev": float(s[-2]) if len(s) > 1 else float(s[-1]), "date": own_d[-1]}
+    i0 = 210
+    if n < i0 + 5:
+        return None
+    bank = 0.012 / 252
+    V = {j: w for j, w in W.items()}; debt = L - 1
+    E_ = {j: SIG[j][i0] for j in W}
+    moves, eq = [], [[days[i0], 1.0]]
+    prev_m = days[i0][5:7]
+    for i in range(i0 + 1, n):
+        fxr = fx[i] / fx[i - 1] - 1
+        for j in W:
+            sp = PART[j]; a = sp["asset"]
+            rr = PXa[a][i] / PXa[a][i - 1] - 1
+            if sp.get("lev"):
+                rr *= sp["lev"]
+            cash = bank if sp["ccy"] == "TWD" else rfd[i]
+            e = E_[j]
+            r_s = e * rr + (1 - e) * cash
+            if sp["ccy"] == "USD":
+                r_s = (1 + r_s) * (1 + fxr) - 1
+            V[j] *= 1 + r_s
+        if debt > 0:
+            it = debt * (rfd[i] + 0.005 / 252)
+            for j, w in W.items():
+                V[j] -= it * w / L
+        tot = sum(V.values()) - debt
+        m = days[i][5:7]
+        if m != prev_m:
+            if any(abs(V[j] - tot * w) > PART[j]["band"] * tot * w for j, w in W.items()):
+                for j, w in W.items():
+                    V[j] -= abs(tot * w - V[j]) * max(E_[j], 0.2) * PART[j]["cost"]
+                tot = sum(V.values()) - debt
+                moves.append({"d": days[i], "j": "ALL", "t": "月初調回目標比例"})
+                for j, w in W.items():
+                    V[j] = tot * w
+                debt = tot * (L - 1)
+        prev_m = m
+        for j in W:
+            e0, e1 = E_[j], SIG[j][i]
+            if e1 == e0:
+                continue
+            V[j] -= V[j] * abs(e1 - e0) * PART[j]["cost"]
+            moves.append({"d": days[i], "j": j, "from": float(e0), "to": float(e1)})
+            E_[j] = e1
+        eq.append([days[i], round(sum(V.values()) - debt, 5)])
+    tot = sum(V.values()) - debt
+    vals = np.array([x[1] for x in eq])
+    sleeves = []
+    for j, w in W.items():
+        sp = PART[j]
+        tr = sp["trade"]
+        raw = cache.get(tr, {}).get("c") or [None]
+        sleeves.append({"key": j, "name": sp["name"], "kind": sp["kind"], "w": w, "band": sp["band"], "acct": sp["acct"], "ccy": sp["ccy"],
+                        "asset": sp["asset"], "trade": tr, "trade_px": raw[-1], "trade_date": (cache.get(tr, {}).get("d") or [None])[-1],
+                        "sig_sym": sp.get("sig") or sp["asset"], "n": sp.get("n"),
+                        "state": CH[j]["state"], "prev": CH[j]["prev"], "sig_date": CH[j]["date"], "last_change": CH[j]["last"],
+                        "lv": LV[j], "why": why(j, LV[j], CH[j]["state"]),
+                        "cur_w": V[j] / tot, "drift": V[j] / (tot * w) - 1})
+    yrs = max((datetime.fromisoformat(days[-1]) - datetime.fromisoformat(days[i0])).days / 365.25, 0.01)
+    # 年度報酬（紙上）
+    ys = {}
+    for d, v in eq:
+        ys.setdefault(d[:4], [v, v]); ys[d[:4]][1] = v
+    yl, pv = [], None
+    for y in sorted(ys):
+        a, b = ys[y]
+        yl.append([int(y), round(b / (pv if pv else a) - 1, 4)]); pv = b
+    return {"key": key, "name": nm, "desc": desc, "lev": L, "start": days[i0], "end": days[-1], "total": tot,
+            "cagr": tot ** (1 / yrs) - 1, "mdd": float((1 - vals / np.maximum.accumulate(vals)).max()), "dd": float(1 - vals[-1] / vals.max()),
+            "sleeves": sleeves, "moves": moves[-80:], "years": yl,
+            "eq": [[d, v] for d, v in eq[::2]] + ([eq[-1]] if len(eq) % 2 == 0 else [])}
+
+
+def crypto_check():
+    """RB-4／AX-10b 的幣策略要機器人才能算；這裡只確認抓不抓得到幣價"""
+    for url in ("https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT",
+                "https://api.exchange.coinbase.com/products/BTC-USD/ticker"):
+        try:
+            j = json.loads(get(url, 15))
+            return {"ok": True, "btc": float(j.get("price")), "src": url.split("/")[2]}
+        except Exception:
+            continue
+    return {"ok": False}
+
+
+def main():
+    cache, status = fetch_all()
+    now = datetime.now(TW)
+    out = {"made": now.strftime("%Y-%m-%d %H:%M"), "made_ts": int(now.timestamp()), "status": status, "fx": None, "combos": [], "crypto": crypto_check(), "px": {}}
+    fxs = cache.get("FX", {}).get("c") or []
+    out["fx"] = fxs[-1] if fxs else None
+    for k in ("00631L", "0050", "TQQQ", "GLDM", "GLD", "QQQ", "TWII", "SOXL"):
+        s = cache.get(k)
+        if s and s["d"]:
+            out["px"][k] = {"c": s["c"][-1], "d": s["d"][-1], "chg": s["c"][-1] / s["c"][-2] - 1 if len(s["c"]) > 1 else 0}
+    for key, nm, desc, W in COMBOS:
+        try:
+            r = sim(cache, key, nm, desc, W)
+        except Exception as e:
+            r = None; print("sim", key, e, file=sys.stderr)
+        out["combos"].append(r or {"key": key, "name": nm, "desc": desc, "error": "資料不足，算不出來"})
+    json.dump(out, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"))
+    bad = [k for k, v in status.items() if not v["ok"]]
+    print("完成", out["made"], "抓不到：", bad or "無")
+
+
+if __name__ == "__main__":
+    main()

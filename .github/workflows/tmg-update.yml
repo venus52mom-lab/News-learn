@@ -1,0 +1,29 @@
+name: 台美金三腳 - 收盤後更新訊號
+# 台股收盤後（台灣 14:40、15:40）和美股收盤後（台灣早上 5:30、6:30）各跑兩次；第二次是抓不到時的重試
+on:
+  schedule:
+    - cron: "40 6,7 * * 1-5"
+    - cron: "30 21,22 * * 1-5"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tmg/scripts/update.py", ".github/workflows/tmg-update.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: tmg-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install numpy
+      - run: python3 tmg/scripts/update.py
+      - name: Commit
+        run: |
+          git config user.name "tmg-bot"
+          git config user.email "tmg-bot@users.noreply.github.com"
+          git add tmg/data/live.json tmg/data/px.json
+          git diff --cached --quiet || (git commit -m "台美金三腳訊號 $(TZ=Asia/Taipei date '+%F %R')" && git pull --rebase && git push)
