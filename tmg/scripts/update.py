@@ -138,6 +138,19 @@ def bot_fx(_):
     raise RuntimeError("台銀匯率格式不同")
 
 
+def fx_api(_):
+    """免金鑰的匯率 API（只有最新一天，接在舊資料後面）"""
+    for url, pick in (("https://open.er-api.com/v6/latest/USD", lambda j: j["rates"]["TWD"]),
+                      ("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", lambda j: j["usd"]["twd"])):
+        try:
+            v = float(pick(json.loads(get(url))))
+            if 25 < v < 40:
+                return {datetime.now(TW).strftime("%Y-%m-%d"): (v, v)}
+        except Exception:
+            continue
+    raise RuntimeError("匯率 API 都抓不到")
+
+
 def twse_index(_):
     out = {}
     for m in month_starts(9):
@@ -169,6 +182,7 @@ def fetch_all():
             srcs.append(("Nasdaq", nasdaq, k))
         if k == "FX":
             srcs.append(("台灣銀行", bot_fx, k))
+            srcs.append(("匯率 API", fx_api, k))
         if k == "TWII":
             srcs.append(("證交所", twse_index, k))
         for nm, fn, arg in srcs:
