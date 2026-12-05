@@ -271,7 +271,7 @@ function dataCard() {
   const F = LS.get("fill", {});
   const flist = Object.entries(F).flatMap(([k, m]) => Object.entries(m).map(([d, v]) => [k, d, v])).sort((a, b) => a[1] < b[1] ? 1 : -1);
   return `<div class="card" style="margin-top:12px" id="data-card"><h3>資料來源與缺漏</h3>
-    <div class="muted small">每一支都有 3 個以上的來源：美股 Yahoo → Stooq → Nasdaq → FinMind；台股 Yahoo → 證交所 → FinMind；匯率 Yahoo → Stooq → 台銀 → 兩個匯率 API。第一個抓到的為主，最新日期不夠新就用下一個補。「漏了」＝同市場其他商品那天有收盤、它卻沒有。</div>
+    <div class="muted small">每一支都有 3 個以上的來源：美股 Yahoo → Stooq → Nasdaq → FinMind → CNBC；台股 Yahoo → 證交所 → FinMind → 證交所即時；匯率 Yahoo → Stooq → FinMind → 台銀 → 兩個匯率 API。第一個抓到的為主，最新日期不夠新就用下一個補。「漏了」＝同市場其他商品那天有收盤、它卻沒有。</div>
     <div class="grid g2" style="margin-top:8px">${groups.join("")}</div>
     <h3 style="margin-top:14px">手動補資料</h3>
     <div class="muted small">有「有缺」的時候，到元大 App 查那一天的<b>收盤價</b>填進來，網頁會用跟回測一樣的規則重算訊號和股數。只存在這台裝置；之後自動更新抓到同一天，就以自動抓到的為準。</div>
@@ -775,7 +775,7 @@ function renderHelp() {
     <div class="muted small">美股 23 小時交易、盤前盤後的價格都不用管，訊號只用正式收盤價。</div></div>
   <div class="card"><h3>資料從哪裡來</h3><ul class="rules small">
     <li>GitHub Actions 每天自動跑：台灣時間 14:40、15:40（台股收盤後）、早上 5:30、6:30、9:30（美股收盤後，9:30 是補抓）。GitHub 的排程常會晚 1–2 小時。</li>
-    <li>來源順序：Yahoo Finance → Stooq → Nasdaq（美股）／證交所（台股、加權指數）／台灣銀行（匯率）。抓不到就沿用上次的價格，並在總覽和台美金三腳頁顯示黃色警告。</li>
+    <li>每一支至少 3 個來源：美股 Yahoo → Stooq → Nasdaq → FinMind → CNBC；台股 Yahoo → 證交所 → FinMind → 證交所即時；加權指數 Yahoo → 證交所 → FinMind；匯率 Yahoo → Stooq → FinMind → 台銀 → 兩個匯率 API。幣價（觀察區）：幣安 API → 幣安檔案庫 → OKX → Coinbase。全部都抓不到才沿用上次的價格，並在總覽和台美金三腳頁顯示黃色警告。</li>
     <li>如果警告一直在：到元大 App 看收盤價，填在「台美金三腳」頁最下面，網頁會幫你重算。</li></ul>
     ${LIVE.health ? `<div class="small" style="margin:6px 0"><b>每個來源現在還活著嗎</b>（每次更新都會測一下）：<div class="row" style="gap:4px 8px;margin-top:4px">${Object.entries(LIVE.health).map(([k, v]) => `<span class="chip ${v.ok ? "long" : "flat"}">${v.ok ? "✓" : "✗"} ${esc(k)}</span>`).join("")}</div><div class="muted">✗ 只代表那個來源這次不通；只要同一支資料還有別的來源是 ✓，就不影響。</div></div>` : ""}
     <div class="tw"><table class="tbl small"><tr><th>代號</th><th>最後日期</th><th>來源</th></tr>${Object.entries(s).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${esc(v.last || "—")}</td><td>${v.ok ? esc(v.src) : `<span class="neg">沒抓到</span>`}</td></tr>`).join("")}</table></div></div>

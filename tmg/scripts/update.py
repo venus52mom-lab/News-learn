@@ -144,15 +144,26 @@ def nasdaq(sym):
 
 def bot_fx(_):
     """台灣銀行今天的美元即期匯率（只有一天，接在舊資料後面）"""
-    txt = get("https://rate.bot.com.tw/xrt/flcsv/0/day").decode("utf-8-sig")
+    raw = get("https://rate.bot.com.tw/xrt/flcsv/0/day")
+    for enc in ("utf-8-sig", "big5", "cp950"):
+        try:
+            txt = raw.decode(enc); break
+        except Exception:
+            continue
     for row in csv.reader(io.StringIO(txt)):
-        if row and row[0].strip() == "USD":
-            nums = [float(x) for x in row[1:] if x.strip().replace(".", "", 1).isdigit()]
-            spot = [x for x in nums if 25 < x < 40]
+        if row and row[0].strip().upper().startswith("USD"):
+            spot = []
+            for x in row[1:]:
+                try:
+                    v = float(x)
+                except ValueError:
+                    continue
+                if 25 < v < 40:
+                    spot.append(v)
             if spot:
                 v = (min(spot) + max(spot)) / 2
                 return {datetime.now(TW).strftime("%Y-%m-%d"): (v, v)}
-    raise RuntimeError("台銀匯率格式不同")
+    raise RuntimeError("台銀匯率格式不同：" + txt[:40].replace("\n", " "))
 
 
 def fx_api(_):
@@ -211,6 +222,42 @@ def finmind_taiex(_):
     return finmind("TaiwanStockPrice", "TAIEX")
 
 
+def cnbc(sym):
+    """CNBC 報價：只有最新一天的正式收盤（收盤後才用），拿來補最新一天"""
+    u = ("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=" + urllib.parse.quote(sym)
+         + "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1")
+    q = json.loads(get(u))["FormattedQuoteResult"]["FormattedQuote"][0]
+    if q.get("curmktstatus") == "REG_MKT":
+        raise RuntimeError("盤中，還沒收盤")
+    d = q["last_time"][:10]
+    c = float(str(q["last"]).replace(",", ""))
+    return {d: (c, c)}
+
+
+def twse_mis(code):
+    """證交所即時行情（mis.twse.com.tw）：收盤後 z 就是收盤價，拿來補最新一天"""
+    j = json.loads(get(f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_{code.lower()}.tw&json=1&delay=0"))
+    m = (j.get("msgArray") or [{}])[0]
+    if m.get("t", "") < "13:30:00":
+        raise RuntimeError("還沒收盤")
+    z = m.get("z") if m.get("z") not in (None, "-", "") else m.get("pz")
+    d = m["d"]
+    return {f"{d[:4]}-{d[4:6]}-{d[6:]}": (float(z), float(z))}
+
+
+def finmind_fx(_):
+    start = (date.today() - timedelta(days=200)).isoformat()
+    j = json.loads(get(f"https://api.finmindtrade.com/api/v4/data?dataset=TaiwanExchangeRate&data_id=USD&start_date={start}"))
+    out = {}
+    for r in j.get("data") or []:
+        b, a = float(r.get("spot_buy") or 0), float(r.get("spot_sell") or 0)
+        if 25 < b < 40 and 25 < a < 40:
+            v = (a + b) / 2; out[r["date"][:10]] = (v, v)
+    if not out:
+        raise RuntimeError("FinMind 匯率沒有資料")
+    return out
+
+
 def expected_last(mkt):
     """依現在時間推估「最新一個收盤日」應該是哪天（不管國定假日；遇到假日只是多試幾個來源）"""
     if mkt == "TW":
@@ -239,10 +286,13 @@ def fetch_all():
         srcs = [("Yahoo", yahoo, ysym), ("Stooq", stooq, ssym), ("證交所", twse, tcode)]
         if mkt == "TW" and tcode:
             srcs.append(("FinMind", finmind_tw, tcode))
+            srcs.append(("證交所即時", twse_mis, tcode))
         if mkt == "US" and ssym:
             srcs.append(("Nasdaq", nasdaq, k))
             srcs.append(("FinMind", finmind_us, ysym))
+            srcs.append(("CNBC", cnbc, ysym))
         if k == "FX":
+            srcs.append(("FinMind", finmind_fx, k))
             srcs.append(("台灣銀行", bot_fx, k))
             srcs.append(("匯率 API", fx_api, k))
         if k == "TWII":
@@ -271,7 +321,7 @@ def fetch_all():
                 merged.update({d: v for d, v in got.items() if d not in merged})   # 備用：只補缺的日子
             used.append(nm)
             last = max(merged) if merged else ""
-            if not want or last >= want or len(used) >= 3:
+            if not want or last >= want or len(used) >= 4:
                 break
         ds = sorted(merged)[-1400:]
         cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}   # 4 位小數：檔案小一半
@@ -540,6 +590,9 @@ def probe_sources():
         ("FinMind 美股", lambda: finmind("USStockPrice", "QQQ", 60)),
         ("證交所", lambda: twse("00631L")),
         ("FinMind 台股", lambda: finmind("TaiwanStockPrice", "00631L", 60)),
+        ("證交所即時", lambda: json.loads(get("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_00631l.tw&json=1&delay=0"))["msgArray"][0]["d"]),
+        ("CNBC", lambda: json.loads(get("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=QQQ&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1"))["FormattedQuoteResult"]["FormattedQuote"][0]["last"]),
+        ("FinMind 匯率", lambda: finmind_fx(0)),
         ("台灣銀行匯率", lambda: bot_fx(0)),
         ("匯率 API", lambda: fx_api(0)),
         ("幣安 API", lambda: get("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=2")),
