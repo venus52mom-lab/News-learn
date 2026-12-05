@@ -7,7 +7,7 @@
   3. 台股（00631L、0050）：證交所 STOCK_DAY
 只用標準函式庫＋numpy。
 """
-import csv, io, json, os, sys, time, urllib.request, urllib.parse
+import csv, io, json, os, re, sys, time, urllib.request, urllib.parse
 from datetime import datetime, timedelta, timezone, date
 import numpy as np
 
@@ -122,6 +122,20 @@ def nasdaq(sym):
         out[f"{y}-{m}-{d}"] = (c, c)
     if len(out) < 20:
         raise RuntimeError("Nasdaq 資料太少")
+    # 歷史資料常常晚一天：再用即時報價補上「已經收盤」的那一天
+    try:
+        j2 = json.loads(get(f"https://api.nasdaq.com/api/quote/{sym}/info?assetclass=etf"))["data"]
+        st = (j2.get("marketStatus") or "").lower()
+        pdat = j2.get("secondaryData") if st in ("after-hours", "after hours", "pre-market") and j2.get("secondaryData") else j2.get("primaryData")
+        ts = (pdat or {}).get("lastTradeTimestamp", "")
+        m = re.search(r"([A-Z][a-z]{2})[a-z]* (\d{1,2}), (\d{4})", ts)
+        if st in ("closed", "after-hours", "after hours", "pre-market") and m and ("4:00 PM" in ts or "closed" in ts.lower()):
+            dt = datetime.strptime(f"{m[1]} {m[2]} {m[3]}", "%b %d %Y").strftime("%Y-%m-%d")
+            c = float(pdat["lastSalePrice"].replace("$", "").replace(",", ""))
+            if dt not in out and dt > max(out):
+                out[dt] = (c, c)
+    except Exception:
+        pass
     return out
 
 
@@ -387,10 +401,73 @@ def crypto_check():
     return {"ok": False}
 
 
+SITE = "https://venus52mom-lab.github.io/News-learn/tmg/"
+NOTIFIED = os.path.join(DATA, "notified.json")
+SHORT = {"TW50h": "00631L", "TQQQ200": "TQQQ", "GOLD": "黃金 GLDM"}
+STN = {1.0: "持有", 0.5: "半倉", 0.0: "空手"}
+
+
+def telegram(msgs):
+    """有設定 TG_TOKEN、TG_CHAT（GitHub Secrets）才會發；同一件事只發一次"""
+    tok, chat = os.environ.get("TG_TOKEN"), os.environ.get("TG_CHAT")
+    try:
+        sent = json.load(open(NOTIFIED))
+    except Exception:
+        sent = {}
+    new = [(i, m) for i, m in msgs if i not in sent]
+    if not tok or not chat or not new:
+        return
+    text = "\n\n".join(m for _, m in new) + f"\n\n控制台：{SITE}"
+    try:
+        data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
+        urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=20)
+        now = int(time.time())
+        for i, _ in new:
+            sent[i] = now
+        sent = {k: v for k, v in sent.items() if now - v < 120 * 86400}
+        json.dump(sent, open(NOTIFIED, "w"))
+    except Exception as e:
+        print("Telegram 發送失敗：", e, file=sys.stderr)
+
+
+def alerts(out):
+    b = next((c for c in out["combos"] if c.get("key") == "B" and not c.get("error")), None)
+    msgs = []
+    today = datetime.now(TW).date()
+    if not b:
+        return [(f"err:{today}", "⚠ 台美金三腳今天算不出來（資料不足），請到元大 App 自己看收盤價。")]
+    for sl in b["sleeves"]:
+        lc, lv = sl.get("last_change"), sl["lv"]
+        if sl["kind"] != "hold" and lc and lc["date"] == sl["sig_date"]:
+            when = "下一個台股交易日 9:00 開盤" if sl["key"] == "TW50h" else "下一個美股交易日開盤（台灣晚上）"
+            to = lc["to"]
+            act = "全部賣出" if to == 0 else ("買進（全倉）" if to == 1 and lc["from"] == 0 else ("買進一半" if lc["from"] == 0 else ("賣掉一半" if to == 0.5 else "加碼到全倉")))
+            msgs.append((f"sig:{sl['key']}:{lc['date']}:{to}",
+                         f"🔔 台美金三腳訊號：{SHORT[sl['key']]} {STN[lc['from']]} → {STN[to]}\n{lc['date']} 收盤：{sl['why']}\n👉 {when}：{act} {sl['trade']}（金額看控制台總覽）"))
+        if sl["kind"] == "trend" and abs(lv["gap"]) < 0.02:
+            msgs.append((f"near:{sl['key']}:{sl['sig_date']}", f"⏳ 接近訊號：QQQ 收 {lv['c']:,.2f}，200 日線 {lv['ma']:,.2f}（{lv['gap'] * 100:+.1f}%）。"))
+        if sl["kind"] == "tw50":
+            e = sl["state"]
+            if (e == 0.5 and lv["gap20"] < 0.02) or (e == 0 and lv["gap20"] > -0.02) or (e == 1 and lv["dd"] < -0.12):
+                msgs.append((f"near:{sl['key']}:{sl['sig_date']}", f"⏳ 接近訊號：00631L 收 {lv['c']:,.2f}，20 日線 {lv['ma20']:,.2f}（{lv['gap20'] * 100:+.1f}%），離 60 日高 {lv['dd'] * 100:+.1f}%。"))
+    bad = []
+    for k in ("00631L", "QQQ", "TQQQ", "GLDM", "FX"):
+        st = out["status"].get(k) or {}
+        if not st.get("ok") or not st.get("last") or (today - date.fromisoformat(st["last"])).days > 4:
+            bad.append(f"{k}（最後 {st.get('last') or '無'}）")
+    if bad:
+        msgs.append((f"stale:{today}", "⚠ 這些價格沒抓到或太舊：" + "、".join(bad) + "。請到元大 App 看收盤價，填到控制台「台美金三腳」頁重算。"))
+    if today.weekday() < 5 and today.day <= 3:
+        msgs.append((f"rebal:{today:%Y-%m}", "📅 月初：到控制台「台美金三腳」頁看三腳有沒有偏離門檻（00631L 8%、TQQQ 10%、黃金 15%），有才調。"))
+        if today.month == 1:
+            msgs.append((f"jan:{today:%Y}", "💰 一月是領錢月：到控制台「提領」頁看今年可以領多少、從哪一腳拿。"))
+    return msgs
+
+
 def main():
     cache, status = fetch_all()
     now = datetime.now(TW)
-    out = {"made": now.strftime("%Y-%m-%d %H:%M"), "made_ts": int(now.timestamp()), "status": status, "fx": None, "combos": [], "crypto": crypto_check(), "px": {}}
+    out = {"made": now.strftime("%Y-%m-%d %H:%M"), "made_ts": int(now.timestamp()), "status": status, "fx": None, "combos": [], "crypto": crypto_check(), "px": {}, "tg": bool(os.environ.get("TG_TOKEN") and os.environ.get("TG_CHAT"))}
     fxs = cache.get("FX", {}).get("c") or []
     out["fx"] = fxs[-1] if fxs else None
     for k in ("00631L", "0050", "TQQQ", "GLDM", "GLD", "QQQ", "TWII", "SOXL"):
@@ -404,6 +481,10 @@ def main():
             r = None; print("sim", key, e, file=sys.stderr)
         out["combos"].append(r or {"key": key, "name": nm, "desc": desc, "error": "資料不足，算不出來"})
     json.dump(out, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"))
+    try:
+        telegram(alerts(out))
+    except Exception as e:
+        print("通知失敗", e, file=sys.stderr)
     bad = [k for k, v in status.items() if not v["ok"]]
     print("完成", out["made"], "抓不到：", bad or "無")
 

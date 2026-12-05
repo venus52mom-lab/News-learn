@@ -237,6 +237,9 @@ function renderHome() {
   if (mo === 1) h += `<div class="banner info">💰 <b>一月是領錢月</b>：到「提領」頁看今年可以領多少、從哪一腳拿。</div>`;
   if (!sig.length && !near.length && !st.list.length) h += `<div class="banner ok">今天沒有新訊號，什麼都不用做。</div>`;
 
+  // 最新價格
+  const PX = [["00631L", "00631L", "元"], ["QQQ", "QQQ（TQQQ 的訊號）", "美元"], ["TQQQ", "TQQQ", "美元"], ["GLDM", "GLDM 黃金", "美元"], ["0050", "0050", "元"]];
+  h += `<div class="card" style="margin-bottom:12px"><div class="row small" style="gap:6px 18px">${PX.filter(x => LIVE.px[x[0]]).map(([k, n, u]) => { const q = LIVE.px[k]; return `<span>${esc(n)} <b class="num">${fmt(q.c, 2)}</b> <span class="num ${q.chg >= 0 ? "pos" : "neg"}">${spct(q.chg)}</span> <span class="muted">${esc(q.d.slice(5))}</span></span>`; }).join("")}<span>美元 <b class="num">${fmt(fx(), 2)}</b></span></div></div>`;
   // 狀態卡
   h += `<div class="grid g3">` + sls.map(sl => {
     const P = priceOf(sl);
@@ -273,6 +276,23 @@ function renderTmg() {
     自動更新每天會再試（台股 14:30 後、美股收盤後各一次，失敗一小時後重試，Yahoo → Stooq → Nasdaq／證交所／台銀）。<b>如果到晚上還是這樣</b>，請用元大 App 看收盤價，填在下面「價格抓不到時」，網頁會用一樣的規則幫你算。</div>`;
   // 子策略卡
   h += `<div class="grid g3">` + sls.map(sl => sleeveCard(sl, C, H)).join("") + `</div>`;
+  h += `<div class="card" style="margin-top:12px"><h3>怎麼操作（元大證券 App）</h3><div class="grid g3">
+    <div><b style="color:var(--tw)">00631L（台股帳戶）</b><ol class="rules small">
+      <li>訊號在<b>台股收盤後</b>（14:30）才確定，總覽出現紅色橫幅才動。</li>
+      <li>隔天開盤前（8:30–9:00）下單：「下單 → 證券 → 00631L」，買進或賣出，價格選<b>市價</b>或略高（買）／略低（賣）於前一天收盤的限價。</li>
+      <li>股數照總覽寫的；不足 1 張（1,000 股）的部分用<b>盤中零股</b>下單。</li>
+      <li>有用 0050 暫放另一半：00631L 回到全倉時賣 0050、買 00631L；00631L 全部出場時 0050 也一起賣。</li></ol></div>
+    <div><b style="color:var(--us)">TQQQ（複委託）</b><ol class="rules small">
+      <li>訊號看 <b>QQQ 的正式收盤</b>（台灣早上 5:00／夏令 4:00 後確定），盤前盤後、夜盤都不看。</li>
+      <li>先在 App「複委託 → 換匯」準備美元（或用台幣交割）。</li>
+      <li>當天白天就可以下<b>預約單</b>：「複委託 → 美股 → TQQQ」，晚上美股開盤（21:30／冬令 22:30）成交。用限價單，買進可設比前一天收盤高約 1%。</li>
+      <li>賣出後的錢留在美元帳戶，等下次進場。</li></ol></div>
+    <div><b style="color:var(--gold)">GLDM 黃金（複委託）</b><ol class="rules small">
+      <li>買進後一直抱著，不看訊號。</li>
+      <li>只在<b>每月第一個交易日</b>檢查：偏離目標 15% 以上才買或賣回到 40%。</li>
+      <li>一月要領錢時，如果黃金超出最多，就從黃金賣。</li>
+      <li>GLDM 費用 0.10%，比 GLD（0.40%）便宜，效果一樣。</li></ol></div></div>
+    <div class="muted small">一般日子什麼都不用做。只有三種時候要動：① 總覽紅色訊號橫幅 ② 每月第一個交易日偏離超過門檻 ③ 一月領錢。</div></div>`;
 
   // 下單清單
   const oo = orders(sls, C.total, H);
@@ -370,17 +390,17 @@ function sleeveCard(sl, C, H) {
 /* ---------------- 提領 ---------------- */
 function renderWd() {
   const el = $("#p-wd"); const W = STAT.wd;
-  const cfg = LS.get("wd", { cap: 5_000_000, start: today(), delay: 0, mode: "fixed" });
+  const cfg = Object.assign({ cap: 5_000_000, start: today(), delay: 60, pick: "safe" }, LS.get("wd", {}));
   const scen = W.scen.reduce((a, s) => (a[s.delay] = s, a), {});
   const cap = +cfg.cap || 0;
   const S = scen[cfg.delay];
   // 現在的資產：有輸入持股就用持股；否則本金 × 紙上模擬從開始日到現在的漲跌
   const H = holdings();
-  let now = cap, nowFrom = "本金（還沒開始或沒輸入持股）";
-  if (H && H.v.total > 0) { now = H.v.total; nowFrom = "你輸入的持股市值"; }
+  let now = cap, nowFrom = "本金（還沒開始，或沒填持股）";
+  if (H && H.v.total > 0) { now = H.v.total; nowFrom = "你在「台美金三腳」頁填的持股，用最新收盤價算"; }
   else if (cfg.start < today()) {
     const e0 = B.eq.find(x => x[0] >= cfg.start); const e1 = B.eq[B.eq.length - 1];
-    if (e0) { now = cap * e1[1] / e0[1]; nowFrom = `本金 × 紙上模擬從 ${cfg.start} 到現在的漲跌（${spct(e1[1] / e0[1] - 1)}）`; }
+    if (e0) { now = cap * e1[1] / e0[1]; nowFrom = `本金 × 紙上模擬從 ${cfg.start} 到 ${e1[0]} 的漲跌（${spct(e1[1] / e0[1] - 1)}）`; }
   }
   const months = Math.max(0, Math.floor(daysBetween(cfg.start, today()) / 30.44));
   const started = months >= cfg.delay;
@@ -392,28 +412,50 @@ function renderWd() {
   else if (now < cap || (ly != null && ly < 0)) { k = 0.5; why = `${now < cap ? "資產低於本金" : `去年虧損 ${spct(ly)}`}：壞年，只領一半`; }
   else if (now >= 1.3 * cap && ly != null && ly >= 0.2) { k = 1.5; why = `資產 ≥ 本金 1.3 倍、去年賺 ${spct(ly)}：好年，可以領 1.5 倍`; }
   const flexBase = cap * W.flex.base;
-  const monthly = cfg.mode === "fixed" ? base : flexBase * k;
-  const row = (lab, s) => `<tr><td>${lab}</td><td class="r num"><b>${fmt(cap * s.safe.w)}</b></td><td class="r num">${fmt(cap * s.uni.med)}</td>
-    <td class="r num">${pct(s.safe.keep, 0)}</td><td class="r num">${fmt(cap * s.safe.end_med / 1e4)} 萬</td></tr>`;
+  // 各種領法「現在」每月多少（讓你自己選）
+  const rate0 = scen[0].safe.w;               // 馬上開始領的安全比例（以當時資產為本金）
+  const opts = [
+    { id: "low", lab: "保守：固定安全額 × 0.8", v: base * 0.8, cls: "ok", note: "留更多安全邊際，壞年也不用改" },
+    { id: "safe", lab: "固定最安全額", v: base, cls: "ok", note: "照 20 年、2000 個宇宙算出的安全額，每年都一樣" },
+    { id: "flex", lab: `好年多領、壞年少領（今年 × ${k}）`, v: flexBase * k, cls: k === 0 ? "bad" : k < 1 ? "warn" : "ok", note: why },
+    { id: "re", lab: "用「現在的資產」重算安全額", v: now * rate0, cls: now * rate0 > base * 1.3 ? "warn" : "ok", note: `現在資產 ${wan(now)} × 每月 ${pct(rate0, 2)}；資產漲了就領多一點，但遇到大跌要跟著降` },
+    { id: "med", lab: "中位數（高風險上限）", v: cap * S.uni.med, cls: "bad", note: "一半的宇宙撐得住，另一半會領光；只當「這個月最多別超過」的參考" },
+  ];
+  const pick = opts.find(o => o.id === cfg.pick) || opts[1];
+  const cell = x => `<td class="r num">${fmt(cap * x)}</td>`;
+  const lbRow = (lab, s, yrs) => { const L = s["lb" + yrs]; return `<tr><td>${lab}</td>${cell(L.p10)}<td class="r num"><b>${fmt(cap * L.med)}</b></td>${cell(L.p90)}</tr>`; };
+  const scenCard = (title, s) => `<div class="card">
+    <h3>${title}</h3>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+      <div class="kpi"><div class="l">最安全每月</div><div class="v num pos">${fmt(cap * s.safe.w)}</div><div class="muted small">20 年後 ${pct(s.safe.keep, 0)} 宇宙還保本</div></div>
+      <div class="kpi"><div class="l">中位數每月</div><div class="v num">${fmt(cap * s.uni.med)}</div><div class="muted small neg">約 ${pct(1 - s.med.keep + 0, 0)} 宇宙 20 年後不保本</div></div></div>
+    ${s.v_start ? `<div class="small" style="margin-top:6px">開始領的時候資產大約：差的 10% ${wan(cap * s.v_start.p10)}、中位數 <b>${wan(cap * s.v_start.med)}</b>、好的 10% ${wan(cap * s.v_start.p90)}</div>` : ""}
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>回頭看：平均每月賺（含已領出的錢）</th><th class="r">差的 10%</th><th class="r">中位數</th><th class="r">好的 10%</th></tr>
+      ${lbRow("照最安全額領，第 10 年回看", s.safe, 10)}${lbRow("照最安全額領，第 20 年回看", s.safe, 20)}
+      ${lbRow("照中位數領，第 10 年回看", s.med, 10)}</table></div></div>`;
   let h = `<h2>提領：每月可以領多少</h2>
   <div class="card"><form id="wd-f" class="grid g4">
     <label class="f">本金（台幣）<input name="cap" type="number" inputmode="numeric" value="${cap}"></label>
     <label class="f">開始投入的日期<input name="start" type="date" value="${esc(cfg.start)}"></label>
-    <label class="f">什麼時候開始領<select name="delay"><option value="0" ${cfg.delay == 0 ? "selected" : ""}>馬上開始領</option><option value="12" ${cfg.delay == 12 ? "selected" : ""}>先放 1 年，第 2 年開始領</option><option value="60" ${cfg.delay == 60 ? "selected" : ""}>先放 5 年，第 6 年開始領</option></select></label>
-    <label class="f">領法<select name="mode"><option value="fixed" ${cfg.mode === "fixed" ? "selected" : ""}>固定金額（最安全）</option><option value="flex" ${cfg.mode === "flex" ? "selected" : ""}>好年多領、壞年少領</option></select></label>
-  </form></div>`;
-  // 現在可以領多少
-  h += `<div class="banner ${started ? (k === 0 && cfg.mode === "flex" ? "bad" : "ok") : "info"} big" style="margin-top:12px">
-    <div class="t">${started ? `現在每月可以領：${fmt(monthly)} 元` : `還在累積期：再 ${cfg.delay - months} 個月開始領`}</div>
-    <div>目前資產約 <b class="num">${wan(now)}</b>（${esc(nowFrom)}）。${started ? `${cfg.mode === "flex" ? esc(why) + "。" : ""}一年 ${fmt(monthly * 12)} 元，建議<b>每年一月一次領出來</b>放活存，每月轉 ${fmt(monthly)} 給自己。` : `到時候每月可以領約 <b>${fmt(base)}</b> 元（固定安全額）。`}</div></div>`;
-  // 情境表
-  h += `<div class="card"><h3>${wan(cap)} 本金的情境（20 年、2000 個平行宇宙）</h3><div class="tw"><table class="tbl">
-    <tr><th>情境</th><th class="r">最安全每月</th><th class="r">中位數每月</th><th class="r">最安全：20 年後還保本的機率</th><th class="r">最安全：20 年後資產中位數</th></tr>
-    ${row("馬上開始領", scen[0])}${row("1 年不領，第 2 年起", scen[12])}${row("5 年不領，第 6 年起", scen[60])}</table></div>
+    <label class="f">什麼時候開始領<select name="delay"><option value="0" ${cfg.delay == 0 ? "selected" : ""}>馬上開始領</option><option value="12" ${cfg.delay == 12 ? "selected" : ""}>第 1 年不領，第 2 年年初開始領</option><option value="60" ${cfg.delay == 60 ? "selected" : ""}>前 5 年不領，第 6 年開始領</option></select></label>
+  </form><div class="muted small">現在資產：<b>${wan(now)}</b>（${esc(nowFrom)}）。價格每天收盤後自動更新，這頁的數字會跟著變。</div></div>`;
+  // 這個月的提醒
+  h += `<div class="banner ${started ? pick.cls : "info"} big" style="margin-top:12px">
+    <div class="t">${started ? `這個月建議領：${fmt(pick.v)} 元（${esc(pick.lab)}）` : `還在累積期：再 ${cfg.delay - months} 個月開始領（${esc(addMonths(cfg.start, cfg.delay))} 起）`}</div>
+    <div>${started ? `${esc(pick.note)}。一年 ${fmt(pick.v * 12)} 元，建議<b>每年一月一次領出來</b>放活存，每月轉給自己。` : `到時候固定最安全額是每月 <b>${fmt(base)}</b> 元；下面可以先看各種領法的差別。`}</div></div>`;
+  h += `<div class="card"><h3>各種領法，現在每月可以領多少（點一下選你要的）</h3><div class="stack">
+    ${opts.map(o => `<div data-pick="${o.id}" class="row" style="cursor:pointer;padding:10px;border-radius:10px;border:1px solid ${o.id === pick.id ? "var(--gold)" : "var(--line)"}${o.id === pick.id ? ";background:var(--chip)" : ""}">
+      <span>${o.id === pick.id ? "●" : "○"}</span><span class="chip ${o.cls === "bad" ? "flat" : o.cls === "warn" ? "half" : "long"}">${esc(o.lab)}</span><span class="sp"></span>
+      <span style="text-align:right"><b class="num" style="font-size:18px">${fmt(o.v)}</b><span class="muted small"> /月</span><br><span class="muted small num">一年 ${fmt(o.v * 12)}</span></span>
+      <div class="small muted" style="flex-basis:100%">${esc(o.note)}</div></div>`).join("")}</div><div class="muted small">綠色＝安全範圍、黃色＝要看情況、紅色＝高風險。某個月要多花，就看看會落在哪一格，心裡有數就好；長期平均最好不要超過「固定最安全額」。</div></div>`;
+  // 三種情境
+  h += `<h3 style="margin-top:16px">${wan(cap)} 本金的三種情境（20 年、2000 個平行宇宙）</h3><div class="grid g3">
+    ${scenCard("馬上開始領", scen[0])}${scenCard("第 1 年不領，第 2 年年初開始領", scen[12])}${scenCard("前 5 年不領，第 6 年開始領", scen[60])}</div>
     <ul class="rules small">
       <li><b>最安全</b>＝2000 個平行宇宙裡，至少 90% 的宇宙 20 年後還有本金、而且領光的不超過 1%。</li>
-      <li><b>中位數</b>＝每個宇宙「能領多少還保本」排起來的中間值：一半的宇宙領得到，<b>另一半會不夠</b>（約 47% 的宇宙 20 年內會領光）。只能當「運氣普通」的參考，不要照這個領。</li>
-      <li>平行宇宙＝把台美金三腳 20 年的真實月報酬，一段一段（平均 12 個月）打散重組成 2000 種未來。</li></ul></div>`;
+      <li><b>中位數</b>＝每個宇宙「能領多少還保本」排起來的中間值：一半的宇宙領得到，另一半會不夠。只能當「運氣普通」的參考。</li>
+      <li><b>回頭看平均每月賺</b>＝（那一年的資產 − 本金 ＋ 已經領出來的錢）÷ 月數。</li>
+      <li>平行宇宙＝把台美金三腳 20 年的真實月報酬，一段一段（平均 12 個月）打散重組成 2000 種未來。</li></ul>`;
   // 不領
   h += `<div class="card" style="margin-top:12px"><h3>都不領的話（${wan(cap)}）</h3><div class="tw"><table class="tbl">
     <tr><th></th><th class="r">差的 10%</th><th class="r">中位數</th><th class="r">好的 10%</th></tr>
@@ -421,31 +463,34 @@ function renderWd() {
     <tr><td>10 年平均每月賺</td><td class="r num">${fmt(cap * W.nw10.p10)}</td><td class="r num"><b>${fmt(cap * W.nw10.med)}</b></td><td class="r num">${fmt(cap * W.nw10.p90)}</td></tr>
     <tr><td>20 年後資產</td><td class="r num">${wan(cap * W.nw20.v_p10)}</td><td class="r num">${wan(cap * W.nw20.v_med)}</td><td class="r num">${wan(cap * W.nw20.v_p90)}</td></tr>
     <tr><td>20 年平均每月賺</td><td class="r num">${fmt(cap * W.nw20.p10)}</td><td class="r num"><b>${fmt(cap * W.nw20.med)}</b></td><td class="r num">${fmt(cap * W.nw20.p90)}</td></tr></table></div>
-    <div class="muted small">平均每月賺＝（期末資產 − 本金）÷ 月數。因為有複利，後面幾年賺得比前面多很多。</div></div>`;
+    <div class="muted small">因為有複利，後面幾年賺得比前面多很多，平均是整段攤平的。</div></div>`;
   // 好年壞年
-  h += `<div class="card" style="margin-top:12px"><h3>另一種領法：好年多領、壞年少領</h3>
+  h += `<div class="card" style="margin-top:12px"><h3>好年多領、壞年少領的規則</h3>
     <div>基本額每月 <b class="num">${fmt(flexBase)}</b>（比固定的 ${fmt(base)} 高），每年一月看兩件事決定今年領幾倍：</div>
     <div class="tw"><table class="tbl" style="margin-top:6px"><tr><th>情況</th><th class="r">今年每月</th></tr>
-      <tr><td>資產 ≥ 本金 1.3 倍，而且去年賺 ≥ 20%（好年）</td><td class="r num">${fmt(flexBase * 1.5)}（1.5 倍）</td></tr>
-      <tr><td>資產在本金以上，去年沒虧（普通年）</td><td class="r num">${fmt(flexBase)}</td></tr>
-      <tr><td>資產低於本金，或去年虧錢（壞年）</td><td class="r num">${fmt(flexBase * 0.5)}（一半）</td></tr>
-      <tr><td>資產低於本金 80%</td><td class="r num">0（停領，用預備金）</td></tr></table></div>
-    <div class="small" style="margin-top:6px">平行宇宙結果：20 年平均每月領到中位數 <b>${fmt(cap * W.flex.avg_med)}</b>、差的 10% 也有 ${fmt(cap * W.flex.avg_p10)}；${pct(W.flex.keep, 0)} 的宇宙 20 年後還保本；最差的 10% 宇宙會遇到 ${fmt(W.flex.stop_p90)} 年停領。<b>適合有其他收入、壞年可以少花的人。</b>
-    固定領法適合每月一定要這筆錢的人。</div>
-    <div class="muted small">今年情況（用${esc(nowFrom.startsWith("你") ? "你的持股" : "紙上模擬")}算）：${esc(why)}。去年報酬 ${spct(ly)}。台美金三腳一年報酬：差的 10% ${spct(W.yr.p10)}、中位數 ${spct(W.yr.med)}、好的 10% ${spct(W.yr.p90)}，大約每 6 年有 1 年虧錢。</div></div>`;
+      <tr${k === 1.5 ? ' style="background:var(--chip)"' : ""}><td>資產 ≥ 本金 1.3 倍，而且去年賺 ≥ 20%（好年）</td><td class="r num">${fmt(flexBase * 1.5)}（1.5 倍）</td></tr>
+      <tr${k === 1 ? ' style="background:var(--chip)"' : ""}><td>資產在本金以上，去年沒虧（普通年）</td><td class="r num">${fmt(flexBase)}</td></tr>
+      <tr${k === 0.5 ? ' style="background:var(--chip)"' : ""}><td>資產低於本金，或去年虧錢（壞年）</td><td class="r num">${fmt(flexBase * 0.5)}（一半）</td></tr>
+      <tr${k === 0 ? ' style="background:var(--chip)"' : ""}><td>資產低於本金 80%</td><td class="r num">0（停領，用預備金）</td></tr></table></div>
+    <div class="small" style="margin-top:6px">灰底是今年的情況（${esc(why)}；去年報酬 ${spct(ly)}）。平行宇宙結果：20 年平均每月領到中位數 <b>${fmt(cap * W.flex.avg_med)}</b>、差的 10% 也有 ${fmt(cap * W.flex.avg_p10)}；${pct(W.flex.keep, 0)} 的宇宙 20 年後還保本；最差的 10% 宇宙會遇到 ${fmt(W.flex.stop_p90)} 年停領。</div>
+    <div class="muted small">適合有其他收入、壞年可以少花的人；每月一定要這筆錢的人用固定額。台美金三腳一年報酬：差的 10% ${spct(W.yr.p10)}、中位數 ${spct(W.yr.med)}、好的 10% ${spct(W.yr.p90)}，大約每 6 年有 1 年虧錢。</div></div>`;
   // 教學
   const sls = sleevesNow(); const oo = orders(sls, now, H);
+  const over = H ? oo.filter(o => !o.ph && o.cur != null).sort((a, b) => (b.cur - b.tgt) - (a.cur - a.tgt)) : [];
   h += `<div class="card" style="margin-top:12px"><h3>怎麼領（每年一月做一次）</h3><ol class="rules">
-    <li><b>一月第一個交易日</b>（剛好也是調比例的日子）：算今年要領多少＝每月金額 × 12${cfg.mode === "flex" ? "（照上面好年／壞年表決定倍數）" : ""}。</li>
-    <li><b>從超出目標最多的那一腳賣</b>：先看「台美金三腳」頁的「你現在 vs 目標」，哪一腳比目標多就從那裡賣；都差不多就照比例（00631L 35%、TQQQ 25%、黃金 40%）。空手那幾腳的現金也可以直接拿。</li>
-    <li>賣完照新的總資產把三腳調回比例（一次做完，省手續費）。</li>
-    <li>領出來的錢放<b>台幣活存或定存</b>，每月轉一次給自己。這樣盤中大跌也不影響這一年的生活費。</li>
-    <li><b>另外放 6–12 個月生活費的預備金</b>：遇到壞年停領或少領時用。</li>
-    <li>美元那兩腳（TQQQ、GLDM）賣掉後是美元：要用時再換回台幣；不急的話可以留美元，等下次買回。</li></ol>
-    ${H ? `<div class="small">你現在偏離目標最多的是：<b>${esc((() => { const x = oo.filter(o => !o.ph && o.cur != null).sort((a, b) => (b.cur - b.tgt) - (a.cur - a.tgt))[0]; return x ? `${SHORT[x.sl.key]}（多 ${wan(x.cur - x.tgt)}）` : "—"; })())}</b></div>` : ""}</div>`;
+    <li><b>決定今年領多少</b>：一月第一個交易日（剛好也是月初調比例的日子），用上面的表選一種領法，今年金額＝每月 × 12。</li>
+    <li><b>先拿現金</b>：空手那幾腳的現金（台幣或美元）可以直接拿，不用賣股票。</li>
+    <li><b>不夠再賣，從超出目標最多的那一腳賣</b>：看「台美金三腳」頁的表，哪一腳比目標多就先賣那一腳；都差不多就照比例（00631L 35%、TQQQ 25%、黃金 40%）。${over.length ? `<br>你現在超出最多的是 <b>${esc(SHORT[over[0].sl.key])}</b>（${over[0].cur - over[0].tgt >= 0 ? "多" : "少"} ${wan(Math.abs(over[0].cur - over[0].tgt))}）。` : ""}</li>
+    <li><b>賣完照剩下的總資產把三腳調回比例</b>，跟月初調整一起做，一次做完省手續費。</li>
+    <li>領出來的錢放<b>台幣活存或定存</b>，每個月轉一次給自己。這樣盤中大跌也不影響這一年的生活費。</li>
+    <li><b>另外放 6–12 個月生活費的預備金</b>，壞年停領或少領時用。</li>
+    <li>美元那兩腳（TQQQ、GLDM）賣掉後是美元，在元大複委託「換匯」換回台幣再轉出。</li>
+    <li>一年中間臨時要用錢：先用預備金，不要為了一筆小錢在年中賣股票。</li></ol></div>`;
   el.innerHTML = h;
-  $("#wd-f").addEventListener("change", e => { const f = new FormData($("#wd-f")); LS.set("wd", { cap: +f.get("cap"), start: f.get("start") || today(), delay: +f.get("delay"), mode: f.get("mode") }); renderWd(); });
+  $("#wd-f").addEventListener("change", () => { const f = new FormData($("#wd-f")); LS.set("wd", { ...cfg, cap: +f.get("cap"), start: f.get("start") || today(), delay: +f.get("delay") }); renderWd(); });
+  el.querySelectorAll("[data-pick]").forEach(r => r.addEventListener("click", () => { LS.set("wd", { ...cfg, pick: r.dataset.pick }); renderWd(); }));
 }
+function addMonths(d, m) { const x = new Date(d); x.setMonth(x.getMonth() + m); return x.toISOString().slice(0, 10); }
 
 /* ---------------- 觀察區 ---------------- */
 function renderObs() {
@@ -464,7 +509,11 @@ function renderObs() {
         const kv = (l, v) => `<div><div class="muted small">${l}</div><b class="num">${v}</b></div>`;
         return `<div class="card${p.key === "nc_B" ? " sl GOLD" : ""}"><div class="row"><h3 style="margin:0">${esc(p.name)}</h3>${p.key === "nc_B" ? `<span class="chip long">主角</span>` : ""}</div><div class="muted small">${esc(p.desc)}</div>
           <div class="grid" style="grid-template-columns:repeat(3,1fr);margin:8px 0;gap:6px">${kv("年化 20 年", pct(s.cagr))}${kv("最大回撤", pct(s.mdd))}${kv("2017 起", pct(p.stats.c17 && p.stats.c17.cagr))}${kv("宇宙中位數", u ? fmt(u.med, 0) + " 倍" : "—")}${kv("宇宙最差 5%", u ? fmt(u.p5, 0) + " 倍" : "—")}${kv("碰到 45% 回撤", u ? pct(u.stop, 1) : "—")}</div>
-          ${L && !L.error ? `<div class="muted small">現在（紙上，${esc(L.end)}）：年化 ${pct(L.cagr)}、回撤 ${pct(-L.dd)}</div>` : ""}${now}</div>`;
+          ${L && !L.error ? `<div class="muted small">現在（紙上，${esc(L.end)}）：年化 ${pct(L.cagr)}、回撤 ${pct(-L.dd)}</div>` : ""}${now}
+          <details><summary>逐年報酬、近 5 年</summary>
+            <div class="small" style="margin:6px 0">近 5 年年化 ${pct(p.stats.y5 && p.stats.y5.cagr)}、回撤 ${pct(p.stats.y5 && p.stats.y5.mdd)}${u ? `；20 年宇宙：最常見 ${fmt(u.med, 0)} 倍、最差 5% ${fmt(u.p5, 0)} 倍、碰到 45% 回撤 ${pct(u.stop, 1)}` : ""}</div>
+            <div class="row small" style="gap:4px 12px">${p.years.map(y => `<span class="num">${y[0]} <span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span></span>`).join("")}</div>
+          </details></div>`;
       }).join("") + `</div>`;
   }
   h += `<div class="muted small" style="margin-top:8px">回測期間 ${esc(STAT.start)}～${esc(STAT.end)}。第二組「現在」欄是用真實收盤價每天算的訊號（紙上），不會下單。</div>`;
@@ -492,10 +541,15 @@ function renderHelp() {
     <li><b>每年一月</b>：到「提領」頁照步驟領一整年的錢。</li></ol>
     <div class="muted small">美股 23 小時交易、盤前盤後的價格都不用管，訊號只用正式收盤價。</div></div>
   <div class="card"><h3>資料從哪裡來</h3><ul class="rules small">
-    <li>GitHub Actions 每天自動跑：台灣時間 14:40、15:40（台股收盤後）、早上 5:30、6:30（美股收盤後），週末不跑。</li>
+    <li>GitHub Actions 每天自動跑：台灣時間 14:40、15:40（台股收盤後）、早上 5:30、6:30、9:30（美股收盤後，9:30 是補抓）。GitHub 的排程常會晚 1–2 小時。</li>
     <li>來源順序：Yahoo Finance → Stooq → Nasdaq（美股）／證交所（台股、加權指數）／台灣銀行（匯率）。抓不到就沿用上次的價格，並在總覽和台美金三腳頁顯示黃色警告。</li>
     <li>如果警告一直在：到元大 App 看收盤價，填在「台美金三腳」頁最下面，網頁會幫你重算。</li></ul>
     <div class="tw"><table class="tbl small"><tr><th>代號</th><th>最後日期</th><th>來源</th></tr>${Object.entries(s).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${esc(v.last || "—")}</td><td>${v.ok ? esc(v.src) : `<span class="neg">沒抓到</span>`}</td></tr>`).join("")}</table></div></div>
+  <div class="card"><h3>手機通知（Telegram，可選）</h3><div class="small">有新訊號、接近訊號、資料抓不到、月初、一月領錢時，自動傳 Telegram 給你（同一件事只傳一次）。目前狀態：${LIVE.tg ? "<b class='pos'>已開啟</b>" : "<b>還沒設定</b>"}。設定一次就好：</div><ol class="rules small">
+    <li>用原本機器人的 Telegram Bot Token（或在 Telegram 找 @BotFather 輸入 /newbot 開一個新的），再傳一句話給你的機器人。</li>
+    <li>到 GitHub 的 News-learn 倉庫 → Settings → Secrets and variables → Actions → New repository secret。</li>
+    <li>新增 <code>TG_TOKEN</code>（Bot Token）和 <code>TG_CHAT</code>（你的 chat id，跟原本機器人用的一樣）。</li>
+    <li>下次自動更新就會開始傳。</li></ol></div>
   <div class="card"><h3>隱私</h3><ul class="rules small">
     <li>密碼頁只是擋路人：這個網站放在公開的 GitHub，懂程式的人還是看得到價格資料和程式碼（裡面沒有你的帳號、持股或金額）。</li>
     <li>你輸入的持股、本金、提領設定只存在<b>這台裝置的瀏覽器</b>裡，換手機要重填。</li>
