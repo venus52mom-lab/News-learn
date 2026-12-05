@@ -235,9 +235,16 @@ def cnbc(sym):
 
 
 def twse_mis(code):
-    """證交所即時行情（mis.twse.com.tw）：收盤後 z 就是收盤價，拿來補最新一天"""
-    j = json.loads(get(f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_{code.lower()}.tw&json=1&delay=0"))
-    m = (j.get("msgArray") or [{}])[0]
+    """證交所即時行情（mis.twse.com.tw）：要先拿網站的 cookie；收盤後 z 就是收盤價，拿來補最新一天（週末、休市沒有資料）"""
+    import http.cookiejar
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    op.addheaders = list(UA.items()) + [("Referer", "https://mis.twse.com.tw/stock/index.jsp")]
+    op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=20).read()
+    j = json.loads(op.open(f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_{code.lower()}.tw&json=1&delay=0&_={int(time.time() * 1000)}", timeout=20).read())
+    arr = j.get("msgArray") or []
+    if not arr or "d" not in arr[0]:
+        raise RuntimeError("沒有資料（週末或休市）")
+    m = arr[0]
     if m.get("t", "") < "13:30:00":
         raise RuntimeError("還沒收盤")
     z = m.get("z") if m.get("z") not in (None, "-", "") else m.get("pz")
@@ -590,7 +597,7 @@ def probe_sources():
         ("FinMind 美股", lambda: finmind("USStockPrice", "QQQ", 60)),
         ("證交所", lambda: twse("00631L")),
         ("FinMind 台股", lambda: finmind("TaiwanStockPrice", "00631L", 60)),
-        ("證交所即時", lambda: json.loads(get("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_00631l.tw&json=1&delay=0"))["msgArray"][0]["d"]),
+        ("證交所即時", lambda: twse_mis("00631L") if datetime.now(TW).weekday() < 5 else "週末不測"),
         ("CNBC", lambda: json.loads(get("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=QQQ&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1"))["FormattedQuoteResult"]["FormattedQuote"][0]["last"]),
         ("FinMind 匯率", lambda: finmind_fx(0)),
         ("台灣銀行匯率", lambda: bot_fx(0)),
