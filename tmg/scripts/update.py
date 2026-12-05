@@ -530,6 +530,32 @@ def alerts(out):
     return msgs
 
 
+def probe_sources():
+    """每次都用很小的請求測一下每個備用來源還活著，網站「說明」頁會顯示；真的要用時才不會臨時發現壞了"""
+    y = (datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat()
+    tests = [
+        ("Yahoo", lambda: yahoo("QQQ")),
+        ("Stooq", lambda: stooq("qqq.us")),
+        ("Nasdaq", lambda: nasdaq("QQQ")),
+        ("FinMind 美股", lambda: finmind("USStockPrice", "QQQ", 60)),
+        ("證交所", lambda: twse("00631L")),
+        ("FinMind 台股", lambda: finmind("TaiwanStockPrice", "00631L", 60)),
+        ("台灣銀行匯率", lambda: bot_fx(0)),
+        ("匯率 API", lambda: fx_api(0)),
+        ("幣安 API", lambda: get("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=2")),
+        ("幣安檔案庫", lambda: get(f"https://data.binance.vision/data/spot/daily/klines/BTCUSDT/5m/BTCUSDT-5m-{y}.zip")),
+        ("OKX", lambda: json.loads(get("https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT&bar=5m&limit=2"))["data"][0]),
+        ("Coinbase", lambda: json.loads(get("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300"))[0]),
+    ]
+    out = {}
+    for nm, fn in tests:
+        try:
+            fn(); out[nm] = {"ok": True}
+        except Exception as e:
+            out[nm] = {"ok": False, "err": str(e)[:100]}
+    return out
+
+
 PEERS = {"TW": ["00631L", "0050", "TWII"], "US": ["QQQ", "TQQQ", "SOXX", "SOXL", "GLD", "GLDM", "DIA", "UDOW", "QLD"]}
 
 
@@ -578,6 +604,10 @@ def main():
         except Exception as e:
             r = None; print("sim", key, e, file=sys.stderr)
         out["combos"].append(r or {"key": key, "name": nm, "desc": desc, "error": "資料不足，算不出來"})
+    try:
+        out["health"] = probe_sources()
+    except Exception as e:
+        out["health"] = {}
     out["data"] = {
         "TW50h": [("訊號＋下單", data_check(cache, status, "00631L")), ("0050 暫放", data_check(cache, status, "0050"))],
         "TQQQ200": [("訊號（QQQ）", data_check(cache, status, "QQQ")), ("下單價格", data_check(cache, status, "TQQQ")), ("匯率", data_check(cache, status, "FX"))],

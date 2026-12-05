@@ -777,6 +777,7 @@ function renderHelp() {
     <li>GitHub Actions 每天自動跑：台灣時間 14:40、15:40（台股收盤後）、早上 5:30、6:30、9:30（美股收盤後，9:30 是補抓）。GitHub 的排程常會晚 1–2 小時。</li>
     <li>來源順序：Yahoo Finance → Stooq → Nasdaq（美股）／證交所（台股、加權指數）／台灣銀行（匯率）。抓不到就沿用上次的價格，並在總覽和台美金三腳頁顯示黃色警告。</li>
     <li>如果警告一直在：到元大 App 看收盤價，填在「台美金三腳」頁最下面，網頁會幫你重算。</li></ul>
+    ${LIVE.health ? `<div class="small" style="margin:6px 0"><b>每個來源現在還活著嗎</b>（每次更新都會測一下）：<div class="row" style="gap:4px 8px;margin-top:4px">${Object.entries(LIVE.health).map(([k, v]) => `<span class="chip ${v.ok ? "long" : "flat"}">${v.ok ? "✓" : "✗"} ${esc(k)}</span>`).join("")}</div><div class="muted">✗ 只代表那個來源這次不通；只要同一支資料還有別的來源是 ✓，就不影響。</div></div>` : ""}
     <div class="tw"><table class="tbl small"><tr><th>代號</th><th>最後日期</th><th>來源</th></tr>${Object.entries(s).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${esc(v.last || "—")}</td><td>${v.ok ? esc(v.src) : `<span class="neg">沒抓到</span>`}</td></tr>`).join("")}</table></div></div>
   <div class="card"><h3>手機通知（Telegram，可選）</h3><div class="small">有新訊號、接近訊號、資料抓不到、月初、一月領錢時，自動傳 Telegram 給你（同一件事只傳一次）。目前狀態：${LIVE.tg ? "<b class='pos'>已開啟</b>" : "<b>還沒設定</b>"}。設定一次就好：</div><ol class="rules small">
     <li>用原本機器人的 Telegram Bot Token（或在 Telegram 找 @BotFather 輸入 /newbot 開一個新的），再傳一句話給你的機器人。</li>
