@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-ver="20261201b">
+<html lang="zh-Hant" data-ver="20261205a">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261201b">
+<link rel="stylesheet" href="styles.css?v=20261205a">
 </head>
 <body>
 <div id="app">
@@ -255,6 +255,7 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
       </div>
       <div class="ol-time" id="olTime">0:00 / 0:00</div>
       <button class="ol-btn ol-fs" id="olFs" aria-label="全螢幕"></button>
+      <button class="ol-sv" id="olSv" aria-label="速度和音量">1x 🔊</button>
       <input type="range" class="ol-seek" id="olSeek" min="0" max="1000" value="0">
       <div class="ol-skip ol-skip-l" id="olSkipL">« 10 秒</div>
       <div class="ol-skip ol-skip-r" id="olSkipR">10 秒 »</div>
@@ -295,6 +296,10 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
         <button class="icon-btn" id="repeatBtn" aria-label="循環"><svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg><span class="rep-one" id="repOne">1</span></button>
       </div>
     </div>
+    <div class="sv-box">
+      <div class="sv-vol"><button class="sv-ico" id="volIco" aria-label="靜音">🔊</button><input type="range" id="volBar" min="0" max="100" value="100" aria-label="音量"><span class="sv-pct" id="volPct">100%</span></div>
+      <div class="sv-spd" id="spdSeg"><span>速度</span><button data-r="0.5">0.5x</button><button data-r="0.75">0.75x</button><button data-r="1">1x</button><button data-r="1.5">1.5x</button><button data-r="2">2x</button><button data-r="3">3x</button></div>
+    </div>
     <h2 class="np-title" id="npTitle"></h2>
     <div class="np-sub" id="npSub"></div>
     <div class="action-chips">
@@ -316,6 +321,7 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   <div class="yt-watch-top">
     <button class="icon-btn" id="ytClose" aria-label="關閉"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <span class="player-top-title">YouTube</span>
+    <button class="ol-sv yt-sv" id="ytSv" aria-label="速度和音量">1x 🔊</button>
   </div>
   <div class="yt-frame" id="ytFrame"></div>
   <p class="hint" style="padding:8px 14px"><b>背景播放：</b>離開 myTube 時會自動嘗試繼續播。如果還是停了，打開<b>控制中心或鎖定畫面</b>按 ▶ 播放，通常就能繼續聽。<br>廣告是 YouTube 決定的，這裡擋不掉。</p>
@@ -484,13 +490,13 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   </div>
 </div>
 
-<script src="app.js?v=20261201b"></script>
-<script src="books.js?v=20261201b"></script>
-<script src="lyrics-pick.js?v=20261201b"></script>
-<script src="lyrics.js?v=20261201b"></script>
-<script src="melody.js?v=20261201b"></script>
-<script src="karaoke.js?v=20261201b"></script>
-<script src="studio.js?v=20261201b"></script>
-<script src="photo.js?v=20261201b"></script>
+<script src="app.js?v=20261205a"></script>
+<script src="books.js?v=20261205a"></script>
+<script src="lyrics-pick.js?v=20261205a"></script>
+<script src="lyrics.js?v=20261205a"></script>
+<script src="melody.js?v=20261205a"></script>
+<script src="karaoke.js?v=20261205a"></script>
+<script src="studio.js?v=20261205a"></script>
+<script src="photo.js?v=20261205a"></script>
 </body>
 </html>

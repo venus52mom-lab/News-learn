@@ -568,3 +568,20 @@ label.sheet-item{cursor:pointer}
 
 .k-lywho,.k-next{flex-shrink:0;line-height:1.45}
 .karaoke .k-line{cursor:pointer}
+
+/* 音量、播放速度 */
+.sv-box{margin:6px 0 2px;padding:8px 10px;border-radius:14px;background:var(--chip)}
+.sv-vol{display:flex;align-items:center;gap:8px}
+.sv-vol input{flex:1;accent-color:#ff3b5c}
+.sv-ico{font-size:20px;width:34px;height:34px;background:none;border:0}
+.sv-pct{min-width:44px;text-align:right;font-size:13px;color:var(--text2);font-variant-numeric:tabular-nums}
+.sv-spd{display:flex;align-items:center;gap:4px;margin-top:6px;overflow-x:auto;scrollbar-width:none}
+.sv-spd span{font-size:13px;color:var(--text2);margin-right:2px;white-space:nowrap}
+.sv-spd button{flex:1;min-width:44px;padding:6px 0;border-radius:10px;border:0;background:transparent;color:var(--text);font-weight:700;font-size:13.5px}
+.sv-spd button.active{background:#ff3b5c;color:#fff}
+.ol-sv{position:absolute;right:56px;bottom:12px;padding:5px 10px;border-radius:14px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:13px;font-weight:700}
+.player.fs .ol-sv{bottom:34px}
+.yt-sv{position:static}
+.sheet .sv-seg{margin:4px 16px 10px}
+.sheet .sv-seg button.active{background:#ff3b5c;color:#fff}
+.sv-vol.in-sheet{padding:6px 20px 10px}
