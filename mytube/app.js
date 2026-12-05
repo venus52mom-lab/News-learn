@@ -4,7 +4,7 @@
 'use strict';
 
 /* ---------- 版本檢查：網頁和程式如果新舊混在一起（畫面會亂、按鈕沒反應），自動清掉舊的重新載入 ---------- */
-const APP_VER = '20261205a';
+const APP_VER = '20261205b';
 (function selfHeal() {
   const pageVer = document.documentElement.dataset.ver;
   if (pageVer === APP_VER) { try { sessionStorage.removeItem('mytube_heal'); } catch {} return; }
@@ -1995,10 +1995,6 @@ function svGain() {
     const src = SV.ctx.createMediaElementSource(audioEl);
     SV.gain = SV.ctx.createGain(); src.connect(SV.gain).connect(SV.ctx.destination);
     audioEl.addEventListener('play', () => SV.ctx.resume?.().catch(() => {}));
-    if (!LS.get('svWarned')) {
-      LS.set('svWarned', '1');
-      openSheet(`<h4>🔊 iPhone 的 App 內音量</h4><p class="hint" style="padding:0 20px">iPhone 不讓網頁直接調音量，所以 myTube 改用另一種方式調。用了 App 內音量之後，<b>鎖螢幕或切到別的 App 時聲音可能會停</b>。<br><br>要背景聽音樂時，建議把這裡拉回 <b>100%</b>，改用手機側邊的音量鍵（重新打開 myTube 就恢復成可以背景播放）。</p><button class="sheet-item ph-big" data-a="no">知道了</button>`);
-    }
     return true;
   } catch (e) { console.warn(e); return false; }
 }
@@ -2008,9 +2004,7 @@ function svApplyVol() {
   else if (v < 0.999 || SV.gain) { if (svGain()) { SV.gain.gain.value = v; SV.ctx.resume?.().catch(() => {}); } }
   try { if (YTW.player?.setVolume) { YTW.player.setVolume(Math.round(v * 100)); v === 0 ? YTW.player.mute() : YTW.player.unMute(); } } catch {}
   const pct = Math.round(v * 100);
-  if ($('#volBar')) $('#volBar').value = pct;
-  if ($('#volPct')) $('#volPct').textContent = pct + '%';
-  if ($('#volIco')) $('#volIco').textContent = pct === 0 ? '🔇' : pct < 40 ? '🔈' : pct < 75 ? '🔉' : '🔊';
+  if ($('#volBar2')) { $('#volBar2').value = pct; $('#volPct2').textContent = pct + '%'; }
   svLabels();
 }
 function svApplyRate() {
@@ -2026,12 +2020,13 @@ function svApplyRate() {
       if (use !== r) toast(`YouTube 最快只能 ${use}x，已設成 ${use}x`, 3000);
     } catch {}
   }
-  $$('#spdSeg [data-r], #sheet .sv-seg [data-r]').forEach(b => b.classList.toggle('active', +b.dataset.r === r));
+  $$('#sheet .sv-seg [data-r]').forEach(b => b.classList.toggle('active', +b.dataset.r === r));
   svLabels();
 }
 function svLabels() {
   const v = SV.muted ? 0 : SV.vol, t = `${SV.rate}x ${v === 0 ? '🔇' : '🔊'}`;
   for (const id of ['#olSv', '#ytSv']) if ($(id)) $(id).textContent = t;
+  if ($('#svChip')) $('#svChip').textContent = '⚙️ ' + t;
 }
 function setRate(r) { SV.rate = r; LS.set('rate', String(r)); if (r !== 1) toast(`⏩ ${r} 倍速`, 1200); svApplyRate(); }
 function setVol(v) { SV.vol = Math.max(0, Math.min(1, v)); SV.muted = false; LS.set('vol', String(SV.vol)); svApplyVol(); }
@@ -2040,21 +2035,19 @@ function setVol(v) { SV.vol = Math.max(0, Math.min(1, v)); SV.muted = false; LS.
   audioEl.addEventListener(ev, () => { if (audioEl.playbackRate !== SV.rate) svApplyRate(); });
   videoEl.addEventListener(ev, () => { if (videoEl.playbackRate !== SV.rate) svApplyRate(); });
 });
-$('#volBar').addEventListener('input', e => setVol(+e.target.value / 100));
-$('#volIco').onclick = () => { SV.muted = !SV.muted && SV.vol > 0; svApplyVol(); };
-$('#spdSeg').onclick = e => { const b = e.target.closest('[data-r]'); if (b) setRate(+b.dataset.r); };
 // 影片全螢幕、YouTube 播放時：小按鈕叫出速度和音量
 function svSheet() {
   openSheet(`<h4>⚙️ 播放速度和音量</h4>
     <div class="sv-seg seg">${SPEEDS.map(r => `<button data-a="r${r}" data-keep data-r="${r}">${r}x</button>`).join('')}</div>
-    <div class="sv-vol in-sheet"><span>🔈</span><input type="range" id="volBar2" min="0" max="100" value="${Math.round((SV.muted ? 0 : SV.vol) * 100)}"><span id="volPct2">${Math.round((SV.muted ? 0 : SV.vol) * 100)}%</span></div>
-    ${volNative ? '' : '<p class="hint" style="padding:0 20px">iPhone 小提醒：App 內音量小於 100% 時，背景播放可能會停；也可以直接用手機側邊音量鍵。</p>'}
-    <button class="sheet-item" data-a="no">完成</button>`, a => { if (a[0] === 'r') setRate(+a.slice(1)); });
+    <div class="sv-vol in-sheet"><button class="sv-ico" data-a="mute" data-keep>${SV.muted || SV.vol === 0 ? '🔇' : '🔊'}</button><input type="range" id="volBar2" min="0" max="100" value="${Math.round((SV.muted ? 0 : SV.vol) * 100)}"><span id="volPct2">${Math.round((SV.muted ? 0 : SV.vol) * 100)}%</span></div>
+    ${volNative ? '' : '<p class="hint" style="padding:0 20px">📱 iPhone：音量調到低於 100% 時，<b>鎖螢幕或切到別的 App 聲音可能會停</b>。要背景聽請維持 100%，用手機側邊音量鍵（重新打開 myTube 會回到 100%）。</p>'}
+    <button class="sheet-item" data-a="no">完成</button>`, (a, b) => { if (a[0] === 'r') setRate(+a.slice(1)); if (a === 'mute') { SV.muted = !SV.muted && SV.vol > 0; svApplyVol(); b.textContent = SV.muted ? '🔇' : '🔊'; } });
   svApplyRate();
   $('#volBar2').addEventListener('input', e => { setVol(+e.target.value / 100); $('#volPct2').textContent = e.target.value + '%'; });
 }
 $('#olSv').onclick = e => { e.stopPropagation(); svSheet(); };
 if ($('#ytSv')) $('#ytSv').onclick = svSheet;
+$('#svChip').onclick = svSheet;
 // 電腦鍵盤：↑↓ 調音量，< > 調速度
 document.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || P.view !== 'full' && P.view !== 'mini') return;
