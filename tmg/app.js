@@ -16,7 +16,7 @@ const LS = {
 };
 const COLORS = { TW50h: "var(--tw)", TQQQ200: "var(--us)", GOLD: "var(--gold)" };
 const SHORT = { TW50h: "00631L", TQQQ200: "TQQQ", GOLD: "黃金 GLDM" };
-let LIVE = null, STAT = null, B = null;
+let LIVE = null, STAT = null, B = null, OBS = null;
 const charts = {};
 
 /* ---------------- 密碼 ---------------- */
@@ -41,7 +41,8 @@ $("#logout").addEventListener("click", e => { e.preventDefault(); LS.set("ok", n
 async function start() {
   $("#gate").hidden = true; $("#app").hidden = false;
   try {
-    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=1").then(r => r.json())]);
+    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=3").then(r => r.json())]);
+    try { OBS = await fetch("data/obs.json?" + Date.now()).then(r => r.json()); } catch (e) { OBS = null; }
     LIVE = a; STAT = b; B = LIVE.combos.find(c => c.key === "B");
   } catch (e) {
     $("#p-home").innerHTML = `<div class="banner bad big"><div class="t">資料讀不到</div>網路可能斷了，或資料檔壞了。重新整理試試；還是不行就到元大 App 自己看收盤價，對照「說明」頁的規則。</div>`;
@@ -704,14 +705,15 @@ function renderObs() {
   const P = STAT.pools;
   const sel = LS.get("obs_sel", ["nc_B", "rb4", "nc_E"]);
   const live = Object.fromEntries(LIVE.combos.map(c => ["nc_" + c.key, c]));
-  const grp = { main: "原本的主力（含幣，要機器人）", bk: "備用觀察區 第一組（含幣）", nc: "備用觀察區 第二組（只用元大）" };
+  const grp = { main: "原本的主力（含幣）", bk: "備用觀察區 第一組（含幣）", nc: "備用觀察區 第二組（只用元大）" };
   let h = `<h2>觀察區</h2>
-   <div class="banner warn"><b>RB-4、AX-10b、第一組都含幣安的幣策略</b>：要伺服器上的機器人才能每天算，伺服器關掉後這裡<b>沒辦法即時追蹤</b>，只顯示 20 年回測。${LIVE.crypto && LIVE.crypto.ok ? `（幣價抓得到：BTC ${fmt(LIVE.crypto.btc)} 美元）` : "（自動更新這邊也抓不到幣價。）"}想再追蹤，要重新開機器人或改用別的方法。</div>
+   ${obsCard()}
+   <div class="banner info small">第一組（含幣）只顯示 20 年回測，沒有每天追蹤。</div>
    <div class="card"><h3>20 年累積（log 尺度，每 1 元）</h3><div class="row small" id="obs-pick" style="margin-bottom:6px">${P.map(p => `<label><input type="checkbox" value="${p.key}" ${sel.includes(p.key) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}</div><div class="chart" style="height:320px"><canvas id="c-obs"></canvas></div></div>`;
   for (const g of ["nc", "main", "bk"]) {
     h += `<h3 style="margin-top:18px">${grp[g]}</h3><div class="grid g3">` + P.filter(p => p.grp === g).map(p => {
         const s = p.stats.full, u = p.uni, L = live[p.key];
-        const now = L && !L.error ? L.sleeves.map(x => `<div class="row small"><span>${esc(x.name.split("（")[0])}</span><span class="sp"></span><span class="chip ${stateCls(x.state)}">${stateName(x.state)}</span></div>`).join("") : `<div class="muted small">${p.crypto ? "⚠ 含幣策略，伺服器關掉後無法即時追蹤" : "—"}</div>`;
+        const now = L && !L.error ? L.sleeves.map(x => `<div class="row small"><span>${esc(x.name.split("（")[0])}</span><span class="sp"></span><span class="chip ${stateCls(x.state)}">${stateName(x.state)}</span></div>`).join("") : (OBS && OBS.pools[p.key] ? `<div class="small">每天紙上追蹤：${esc(OBS.from)} 起 <b class="num ${OBS.pools[p.key].eq.at(-1) >= 1 ? "pos" : "neg"}">${spct(OBS.pools[p.key].eq.at(-1) - 1)}</b>（看上面的比較圖）</div>` : `<div class="muted small">${p.crypto ? "含幣策略：只有 20 年回測，沒有每天追蹤" : "—"}</div>`);
         const kv = (l, v) => `<div><div class="muted small">${l}</div><b class="num">${v}</b></div>`;
         return `<div class="card${p.key === "nc_B" ? " sl GOLD" : ""}"><div class="row"><h3 style="margin:0">${esc(p.name)}</h3>${p.key === "nc_B" ? `<span class="chip long">主角</span>` : ""}</div><div class="muted small">${esc(p.desc)}</div>
           <div class="grid" style="grid-template-columns:repeat(3,1fr);margin:8px 0;gap:6px">${kv("年化 20 年", pct(s.cagr))}${kv("最大回撤", pct(s.mdd))}${kv("2017 起", pct(p.stats.c17 && p.stats.c17.cagr))}${kv("宇宙中位數", u ? fmt(u.med, 0) + " 倍" : "—")}${kv("宇宙最差 5%", u ? fmt(u.p5, 0) + " 倍" : "—")}${kv("碰到 45% 回撤", u ? pct(u.stop, 1) : "—")}</div>
@@ -730,7 +732,30 @@ function renderObs() {
     lineChart("c-obs", ks.map((k, i) => { const p = P.find(x => x.key === k); return { label: p.name, data: p.eq.map((v, j) => ({ x: STAT.months[j], y: v })), color: cssVar(pal[i % pal.length]) }; }), true);
   };
   el.querySelectorAll("#obs-pick input").forEach(i => i.addEventListener("change", draw));
+  if (OBS) lineChart("c-obs-live", Object.entries(OBS.pools).map(([k, p], i) => ({ label: p.name, data: p.d.map((d, j) => ({ x: d, y: p.eq[j] })), color: cssVar(["--us", "--tw", "--gold"][i % 3]) })), false);
   draw();
+}
+
+function obsCard() {
+  if (!OBS) return `<div class="banner warn">RB-4、AX-10b 的每日追蹤資料還沒產生，等下一次自動更新。</div>`;
+  const P = OBS.pools; const ks = Object.keys(P);
+  const ret = (p, from) => { const i = p.d.findIndex(d => d >= from); return i < 0 ? null : p.eq.at(-1) / p.eq[i] - 1; };
+  const mdd = p => { let hi = -1e9, m = 0; for (const v of p.eq) { hi = Math.max(hi, v); m = Math.max(m, 1 - v / hi); } return m; };
+  const m1 = addMonths(today(), -1), m3 = addMonths(today(), -3);
+  const st = OBS.state; const C = st.crypto || {};
+  const cpos = k => Object.values(C[k] || {}).map(v => v > 0 ? `多 ${fmt(v * 100)}%` : v < 0 ? `空 ${fmt(-v * 100)}%` : "空手").join("／");
+  const stale = !OBS.need_key && (!OBS.crypto_ok || daysBetween(OBS.crypto_last.slice(0, 10), today()) > 2);
+  return `<div class="card"><h3>每天紙上追蹤：RB-4、AX-10b vs 台美金三腳（${esc(OBS.from)} 起，每 1 元）</h3>
+    ${OBS.need_key ? `<div class="banner bad small"><b>還沒設定 RB_KEY</b>：幣策略是加密放的，要到 GitHub 設定鑰匙才會每天更新（步驟在「說明」頁）。下面是 ${esc(OBS.crypto_last || "")} 之前的結果。</div>` : ""}
+    ${stale ? `<div class="banner warn small">幣安資料這次沒抓到或太舊（最新到 ${esc(OBS.crypto_last)}），RB-4、AX-10b 的幣部分是舊的；自動更新會再試。</div>` : ""}
+    <div class="chart"><canvas id="c-obs-live"></canvas></div>
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>組合</th><th class="r">${esc(OBS.from.slice(5))} 起</th><th class="r">近 3 個月</th><th class="r">近 1 個月</th><th class="r">期間最大回撤</th></tr>
+      ${ks.map(k => `<tr><td><b>${esc(P[k].name)}</b></td>${[ret(P[k], OBS.from), ret(P[k], m3), ret(P[k], m1)].map(x => `<td class="r num ${x >= 0 ? "pos" : "neg"}">${spct(x)}</td>`).join("")}<td class="r num">${pct(-mdd(P[k]))}</td></tr>`).join("")}</table></div>
+    <details><summary>現在的部位（紙上）</summary><div class="small" style="margin-top:6px">
+      幣策略（BTC／ETH，以子策略資金為 1）：S1 ${cpos("S1")}；S2 ${cpos("S2")}；S3 ${cpos("S3")}；S4 ${cpos("S4")}；S5 ${cpos("S5")}<br>
+      00631L 回撤出場：${stateName(st.TW50h)}；UDOW：${st.UDOW ? "UDOW" : "半倉 DIA"}；0050 波動調整：${fmt(st.VM * 100)}%；QQQ 拉回買：${st.PB ? "持有 QLD" : "空手"}；TQQQ 趨勢：${stateName(st.TQQQ200)}<br>
+      BTC ${fmt(OBS.btc)} 美元，幣資料到 ${esc(OBS.crypto_last)}；更新 ${esc(OBS.made)}</div></details>
+    <div class="muted small">每天收盤後用公開價格自動算（幣：幣安公開 5 分 K，用跟機器人同一套幣策略；股票、黃金：跟台美金三腳同一份資料）。不下單、不用帳號。訊號用收盤價、隔天起持有，跟回測（隔天開盤換倉）會有一點差。三個組合都用同一套方法算，所以這裡的台美金三腳跟總覽的紙上模擬會略有不同。</div></div>`;
 }
 
 /* ---------------- 說明 ---------------- */
@@ -756,6 +781,10 @@ function renderHelp() {
     <li>到 GitHub 的 News-learn 倉庫 → Settings → Secrets and variables → Actions → New repository secret。</li>
     <li>新增 <code>TG_TOKEN</code>（Bot Token）和 <code>TG_CHAT</code>（你的 chat id，跟原本機器人用的一樣）。</li>
     <li>下次自動更新就會開始傳。</li></ol></div>
+  <div class="card"><h3>RB-4、AX-10b 每日追蹤的鑰匙（RB_KEY）</h3><div class="small">幣策略的程式是加密後才放上 GitHub 的，別人看不到內容。GitHub 每天要用鑰匙解開才能算。目前狀態：${OBS && !OBS.need_key ? "<b class='pos'>正常</b>" : "<b class='neg'>還沒設定</b>"}。</div><ol class="rules small">
+    <li>到 GitHub 的 News-learn → Settings → Secrets and variables → Actions → New repository secret。</li>
+    <li>Name 填 <code>RB_KEY</code>，Secret 貼上 Claude 給你的那一串鑰匙（不要放在這個網站或其他公開的地方）。</li>
+    <li>鑰匙弄丟了也沒關係：請 Claude 重新加密、給你新的一串。</li></ol></div>
   <div class="card"><h3>隱私</h3><ul class="rules small">
     <li>密碼頁只是擋路人：這個網站放在公開的 GitHub，懂程式的人還是看得到價格資料和程式碼（裡面沒有你的帳號、持股或金額）。</li>
     <li>你輸入的持股、本金、提領設定只存在<b>這台裝置的瀏覽器</b>裡，換手機要重填。</li>

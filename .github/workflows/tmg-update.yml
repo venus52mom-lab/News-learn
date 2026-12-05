@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["tmg/scripts/update.py", ".github/workflows/tmg-update.yml"]
+    paths: ["tmg/scripts/*.py", ".github/workflows/tmg-update.yml"]
 permissions:
   contents: write
 concurrency:
@@ -17,17 +17,31 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: pip install numpy
+      - run: pip install numpy pandas cryptography
+      - name: 幣安 5 分 K 快取（不放進 git，省空間）
+        uses: actions/cache@v4
+        with:
+          path: tmg/cache
+          key: bn5m-${{ github.run_id }}
+          restore-keys: bn5m-
       - run: python3 tmg/scripts/update.py
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
+      - name: 解開加密的幣策略（需要 Secrets 的 RB_KEY）
+        run: python3 tmg/scripts/unlock.py
+        env:
+          RB_KEY: ${{ secrets.RB_KEY }}
+      - name: RB-4、AX-10b 每日紙上追蹤
+        run: python3 tmg/scripts/rb_live.py
+        continue-on-error: true
+        timeout-minutes: 12
       - name: Commit
         run: |
           git config user.name "tmg-bot"
           git config user.email "tmg-bot@users.noreply.github.com"
-          git add tmg/data/live.json tmg/data/px.json tmg/data/notified.json
+          git add tmg/data/live.json tmg/data/px.json tmg/data/notified.json tmg/data/obs.json
           git diff --cached --quiet || (git commit -m "台美金三腳訊號 $(TZ=Asia/Taipei date '+%F %R')" && git pull --rebase && git push)

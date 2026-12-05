@@ -28,6 +28,9 @@ SYMS = {  # 代號: (Yahoo, Stooq, 證交所, 市場)
     "SOXL": ("SOXL", "soxl.us", None, "US"),
     "GLD": ("GLD", "gld.us", None, "US"),
     "GLDM": ("GLDM", "gldm.us", None, "US"),
+    "DIA": ("DIA", "dia.us", None, "US"),      # RB-4／AX-10b 觀察用
+    "UDOW": ("UDOW", "udow.us", None, "US"),
+    "QLD": ("QLD", "qld.us", None, "US"),
     "FX": ("TWD=X", "usdtwd", None, "FX"),
     "IRX": ("^IRX", None, None, "US"),
 }
@@ -217,7 +220,7 @@ def fetch_all():
                     got = {d: (c, c * ratio) for d, (c, _) in got.items()}
             merged.update(got)
         ds = sorted(merged)[-1400:]
-        cache[k] = {"d": ds, "c": [merged[d][0] for d in ds], "a": [merged[d][1] for d in ds]}
+        cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}   # 4 位小數：檔案小一半，GitHub 不會越長越大
         status[k] = {"ok": bool(got), "src": src, "last": ds[-1] if ds else None, "err": errs if not got else [], "mkt": mkt}
         time.sleep(2)
     json.dump(cache, open(CACHE, "w"), separators=(",", ":"))
@@ -472,7 +475,7 @@ def alerts(out):
     return msgs
 
 
-PEERS = {"TW": ["00631L", "0050", "TWII"], "US": ["QQQ", "TQQQ", "SOXX", "SOXL", "GLD", "GLDM"]}
+PEERS = {"TW": ["00631L", "0050", "TWII"], "US": ["QQQ", "TQQQ", "SOXX", "SOXL", "GLD", "GLDM", "DIA", "UDOW", "QLD"]}
 
 
 def data_check(cache, status, k, window=260):
