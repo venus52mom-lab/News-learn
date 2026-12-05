@@ -66,50 +66,77 @@ const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
 function stateName(e) { return e >= 1 ? "持有" : e > 0 ? "半倉" : "空手"; }
 function stateCls(e) { return e >= 1 ? "long" : e > 0 ? "half" : "flat"; }
-function px(k) { return LIVE.px[k] ? LIVE.px[k].c : null; }
-function fx() { return LIVE.fx || 32; }
+// 你手動補的價格：{代號: {日期: 收盤}}；伺服器之後抓到同一天就以伺服器為準
+function fills(sym) { const f = LS.get("fill", {}); return f[sym] || {}; }
+function lastFill(sym, after) {
+  const f = fills(sym); const ds = Object.keys(f).filter(d => !after || d > after).sort();
+  return ds.length ? { d: ds[ds.length - 1], c: +f[ds[ds.length - 1]] } : null;
+}
+function px(k) { const q = LIVE.px[k]; const m = lastFill(k, q && q.d); return m ? m.c : (q ? q.c : null); }
+function pxDate(k) { const q = LIVE.px[k]; const m = lastFill(k, q && q.d); return m ? m.d + "（手動）" : (q ? q.d : "—"); }
+function fx() { const s = LIVE.status.FX || {}; const m = lastFill("FX", s.last); return m ? m.c : (LIVE.fx || 32); }
 
-// 抓不到或太舊的價格
-function staleList() {
+// 資料缺漏：每一腳用到的資料
+const HOL_US = { "2026-01-01": "元旦", "2026-01-19": "金恩紀念日", "2026-02-16": "總統日", "2026-04-03": "耶穌受難日", "2026-05-25": "陣亡將士紀念日", "2026-06-19": "六月節", "2026-07-03": "獨立紀念日補假", "2026-09-07": "勞動節", "2026-11-26": "感恩節", "2026-12-25": "聖誕節", "2027-01-01": "元旦", "2027-01-18": "金恩紀念日", "2027-02-15": "總統日", "2027-03-26": "耶穌受難日" };
+function dataItems(key) { return (LIVE.data && LIVE.data[key]) || []; }
+function itemIssue(it) {
+  const f = fills(it.sym);
+  const miss = (it.miss || []).filter(d => !(d in f));
+  const behind = it.behind && !lastFill(it.sym, it.last);
+  const old = it.last ? daysBetween(it.last, today()) > 4 && !lastFill(it.sym, it.last) : true;
+  const maybe = (it.maybe || []).filter(d => !(d in f) && !(SYMS_MKT[it.sym] === "US" && HOL_US[d]));
+  return { miss, behind, old, failed: !it.ok, maybe, bad: miss.length > 0 || behind || old };
+}
+const SYMS_MKT = { "00631L": "TW", "0050": "TW", "TWII": "TW", QQQ: "US", TQQQ: "US", GLDM: "US", GLD: "US", SOXX: "US", SOXL: "US", FX: "FX", IRX: "US" };
+// 會影響訊號或下單的資料有沒有問題
+function dataProblems() {
   const out = [];
-  const t = today();
-  for (const [k, s] of Object.entries(LIVE.status)) {
-    if (!["00631L", "QQQ", "TQQQ", "GLDM", "GLD", "FX"].includes(k)) continue;
-    const age = s.last ? daysBetween(s.last, t) : 99;
-    if (!s.ok || age > 4) out.push({ k, last: s.last, age, ok: s.ok, err: (s.err || []).join("；") });
+  for (const key of ["TW50h", "TQQQ200", "GOLD"]) for (const it of dataItems(key)) {
+    if (it.sym === "0050" && !LS.get("ph_on", false)) continue;
+    if (it.sym === "GLD") continue;
+    const s = itemIssue(it); if (s.bad) out.push({ key, it, s });
   }
+  return out;
+}
+function staleList() {
+  const P = dataProblems();
+  const seen = new Set(); const list = [];
+  for (const p of P) { if (seen.has(p.it.sym)) continue; seen.add(p.it.sym); list.push({ k: p.it.sym, last: p.it.last, ok: p.it.ok, err: (p.it.err || []).join("；"), miss: p.s.miss, behind: p.s.behind }); }
   const runAge = (Date.now() / 1000 - LIVE.made_ts) / 3600;
-  return { list: out, runAge };
+  return { list, runAge };
 }
 
-// 讓使用者手動輸入今天收盤價時，重算訊號（跟回測同一套規則）
-function recompute(sl, manual) {
+// 用伺服器的歷史收盤＋你補的價格，照回測同一套規則重算
+function recompute(sl) {
   const lv = sl.lv;
-  if (sl.kind === "hold" || !manual) return { state: sl.state, lv };
-  const h = (lv.hist || []).slice();
-  if (!h.length) return { state: sl.state, lv };
-  h.push(manual);
-  const n = h.length, c = manual;
+  if (sl.kind === "hold" || !lv.hist || !lv.hist_d) return { state: sl.state, lv, used: [] };
+  const f = fills(sl.sig_sym);
+  const m = new Map(lv.hist_d.map((d, i) => [d, lv.hist[i]]));
+  const used = Object.keys(f).filter(d => !m.has(d) && d >= lv.hist_d[0]).sort();
+  if (!used.length) return { state: sl.state, lv, used };
+  used.forEach(d => m.set(d, +f[d]));
+  const ds = [...m.keys()].sort(); const h = ds.map(d => m.get(d)); const n = h.length; const c = h[n - 1];
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
   if (sl.kind === "trend") {
-    const ma = h.slice(-sl.n).reduce((a, b) => a + b, 0) / Math.min(sl.n, n);
-    return { state: c > ma ? 1 : 0, lv: { c, ma, gap: c / ma - 1 } };
+    const ma = avg(h.slice(-sl.n));
+    return { state: c > ma ? 1 : 0, lv: { c, ma, gap: c / ma - 1 }, used, date: ds[n - 1] };
   }
-  const ma20 = h.slice(-20).reduce((a, b) => a + b, 0) / Math.min(20, n);
-  const hi60 = Math.max(...h.slice(-60));
-  const el = c > ma20, xl = c / hi60 - 1 < -0.15;
-  let st = sl.state >= 0.5 ? 1 : 0;           // 半倉時內部狀態是「在場內」
-  if (st && xl) st = 0; else if (!st && el) st = 1;
-  const out = (xl && el) ? 0.5 : st;
-  return { state: out, lv: { c, ma20, hi60, stop: hi60 * 0.85, dd: c / hi60 - 1, gap20: c / ma20 - 1 } };
+  let st = 0, out = 0, ma20 = c, hi60 = c;
+  for (let i = 0; i < n; i++) {
+    ma20 = i >= 19 ? avg(h.slice(i - 19, i + 1)) : Infinity;
+    hi60 = Math.max(...h.slice(Math.max(0, i - 59), i + 1));
+    const el = h[i] > ma20, xl = h[i] / hi60 - 1 < -0.15;
+    if (st && xl) st = 0; else if (!st && el) st = 1;
+    out = (xl && el) ? 0.5 : st;
+  }
+  return { state: out, lv: { c, ma20, hi60, stop: hi60 * 0.85, dd: c / hi60 - 1, gap20: c / ma20 - 1 }, used, date: ds[n - 1] };
 }
 
-// 每個子策略「現在」的狀態（含手動價格）
+// 每個子策略「現在」的狀態（含手動補的價格）
 function sleevesNow() {
-  const man = LS.get("manual", {});
   return B.sleeves.map(sl => {
-    const m = man[sl.key] && man[sl.key].date === today() ? man[sl.key].px : null;
-    const r = recompute(sl, m);
-    return { ...sl, stateNow: r.state, lvNow: r.lv, manual: m };
+    const r = recompute(sl);
+    return { ...sl, stateNow: r.state, lvNow: r.lv, manual: r.used.length ? r.used : null, manualDate: r.date };
   });
 }
 
@@ -183,7 +210,7 @@ function newSignals(sls) {
   for (const sl of sls) {
     if (sl.kind === "hold") continue;
     let ch = null;
-    if (sl.manual != null && sl.stateNow !== sl.state) ch = { date: today(), from: sl.state, to: sl.stateNow, manual: true };
+    if (sl.manual != null && sl.stateNow !== sl.state) ch = { date: sl.manualDate, from: sl.state, to: sl.stateNow, manual: true };
     else if (sl.last_change && daysBetween(sl.last_change.date, today()) <= 4 && sl.last_change.date === sl.sig_date) ch = sl.last_change;
     if (!ch) continue;
     const id = sl.key + ":" + ch.date + ":" + ch.to;
@@ -201,6 +228,84 @@ function actionText(sl, from, to, cap) {
   return { what, verb, amt, sh, when, P };
 }
 
+// 資料來源與缺漏（每一腳）＋手動補資料
+const SYMN = { "00631L": "00631L", "0050": "0050", QQQ: "QQQ", TQQQ: "TQQQ", GLDM: "GLDM", GLD: "GLD", FX: "美元匯率", IRX: "美國 3 個月國庫券利率" };
+const SLN = { TW50h: "00631L 回撤出場", TQQQ200: "TQQQ 趨勢", GOLD: "黃金 長抱", OTHER: "其他" };
+function issueText(it, s) {
+  const t = [];
+  if (!it.ok) t.push(`今天沒抓到（${(it.err || []).map(e => e.split("：")[0]).join("、") || "全部來源失敗"}），用上次存的`);
+  if (s.behind) t.push(`落後：別的${SYMS_MKT[it.sym] === "TW" ? "台股" : "美股"}已經有 ${it.peer_last}，它只到 ${it.last}`);
+  else if (s.old) t.push(`最新只到 ${it.last}，已經 ${daysBetween(it.last, today())} 天`);
+  if (s.miss.length) t.push(`漏了 ${s.miss.length} 天：${s.miss.join("、")}`);
+  return t;
+}
+function dataCard() {
+  const D = LIVE.data;
+  if (!D) return `<div class="card" style="margin-top:12px"><h3>資料來源與缺漏</h3><div class="muted small">等下一次自動更新後才會顯示。</div></div>`;
+  const groups = [];
+  for (const key of ["TW50h", "TQQQ200", "GOLD", "OTHER"]) {
+    const lines = (D[key] || []).map(it => {
+      const s = itemIssue(it); const t = issueText(it, s);
+      const minor = key === "OTHER" || it.sym === "GLD" || (it.sym === "0050" && !LS.get("ph_on", false));
+      const cls = !t.length ? "long" : minor ? "half" : "flat";
+      const man = lastFill(it.sym, it.last);
+      return `<div style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row" style="gap:6px 10px"><b>${esc(SYMN[it.sym] || it.sym)}</b><span class="muted small">${esc(it.role)}</span><span class="sp"></span><span class="chip ${cls}">${!t.length ? "完整" : minor ? "有缺（影響小）" : "有缺"}</span></div>
+        <div class="small">來源：<b>${esc(it.src || "沒抓到")}</b>・最新到 <span class="num">${esc(it.last || "—")}</span>${man ? `・你補到 <span class="num">${esc(man.d)}</span>` : ""}</div>
+        ${t.length ? `<div class="small ${minor ? "" : "neg"}">${t.map(esc).join("<br>")}</div>` : ""}
+        ${s.maybe.length ? `<div class="small muted">所有來源都沒有：${s.maybe.join("、")}（多半是休市；那天如果有開盤，請補上）</div>` : ""}</div>`;
+    }).join("");
+    if (lines) groups.push(`<div class="card" style="padding:10px 14px"><b class="${key === "OTHER" ? "muted" : ""}">${esc(SLN[key])}</b>${lines}</div>`);
+  }
+  // 需要補的日期 → 快速按鈕
+  const need = [];
+  for (const key of ["TW50h", "TQQQ200", "GOLD"]) for (const it of D[key] || []) {
+    if (it.sym === "GLD") continue;
+    const s = itemIssue(it);
+    s.miss.forEach(d => need.push([it.sym, d]));
+    if (s.behind && it.peer_last) need.push([it.sym, it.peer_last]);
+  }
+  const uniq = [...new Map(need.map(x => [x.join("|"), x])).values()];
+  const F = LS.get("fill", {});
+  const flist = Object.entries(F).flatMap(([k, m]) => Object.entries(m).map(([d, v]) => [k, d, v])).sort((a, b) => a[1] < b[1] ? 1 : -1);
+  return `<div class="card" style="margin-top:12px" id="data-card"><h3>資料來源與缺漏</h3>
+    <div class="muted small">自動更新的順序：Yahoo → Stooq → Nasdaq（美股）／證交所（台股）／台銀、匯率 API（匯率）。「漏了」＝同市場其他商品那天有收盤、它卻沒有。</div>
+    <div class="grid g2" style="margin-top:8px">${groups.join("")}</div>
+    <h3 style="margin-top:14px">手動補資料</h3>
+    <div class="muted small">有「有缺」的時候，到元大 App 查那一天的<b>收盤價</b>填進來，網頁會用跟回測一樣的規則重算訊號和股數。只存在這台裝置；之後自動更新抓到同一天，就以自動抓到的為準。</div>
+    ${uniq.length ? `<div class="row" style="margin-top:8px">${uniq.map(([k, d]) => `<button type="button" class="btn sm" data-need="${esc(k)}|${esc(d)}">補 ${esc(SYMN[k] || k)} ${esc(d)}</button>`).join("")}</div>` : `<div class="banner ok small" style="margin-top:8px">目前不用補，資料都齊。</div>`}
+    <form id="fill-f" class="grid g4" style="margin-top:8px">
+      <label class="f">哪一個<select name="sym">${["00631L", "QQQ", "TQQQ", "GLDM", "0050", "FX"].map(k => `<option value="${k}">${esc(SYMN[k])}${k === "QQQ" ? "（TQQQ 的訊號）" : ""}</option>`).join("")}</select></label>
+      <label class="f">哪一天<input name="d" type="date" value="${today()}"></label>
+      <label class="f">收盤價<input name="v" type="number" step="0.0001" inputmode="decimal" placeholder="例如 27.35"></label>
+      <div class="row"><button type="submit">補上並重算</button></div></form>
+    ${flist.length ? `<div class="small" style="margin-top:6px">你補過的：${flist.map(([k, d, v]) => `<span class="chip" style="margin:2px">${esc(SYMN[k] || k)} ${esc(d)} = ${fmt(v, 2)} <a href="#" data-del="${esc(k)}|${esc(d)}">刪除</a></span>`).join("")}</div>` : ""}
+  </div>`;
+}
+function bindDataCard(rerender) {
+  const f = $("#fill-f"); if (!f) return;
+  f.addEventListener("submit", e => {
+    e.preventDefault(); const fd = new FormData(f); const k = fd.get("sym"), d = fd.get("d"), v = +fd.get("v");
+    if (!d || !(v > 0)) return;
+    const F = LS.get("fill", {}); (F[k] = F[k] || {})[d] = v; LS.set("fill", F); rerender();
+  });
+  document.querySelectorAll("[data-need]").forEach(b => b.addEventListener("click", () => {
+    const [k, d] = b.dataset.need.split("|"); f.sym.value = k; f.d.value = d; f.v.focus();
+  }));
+  document.querySelectorAll("[data-del]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault(); const [k, d] = a.dataset.del.split("|"); const F = LS.get("fill", {}); if (F[k]) { delete F[k][d]; if (!Object.keys(F[k]).length) delete F[k]; } LS.set("fill", F); rerender();
+  }));
+}
+// 用現在的數字（含你補的價格）寫出原因
+function whyNow(sl) {
+  const lv = sl.lvNow, e = sl.stateNow;
+  if (sl.kind === "hold") return "長期持有，不看訊號；每月第一個交易日偏離目標超過 15% 才調回";
+  if (!sl.manual) return sl.why;
+  if (sl.kind === "trend") return `QQQ 收 ${fmt(lv.c, 2)}，${sl.n} 日線 ${fmt(lv.ma, 2)}（${spct(lv.gap)}）→ ` + (e > 0 ? `持有中；收盤跌破 ${sl.n} 日線就出場` : `空手；收盤站上 ${sl.n} 日線就進場`);
+  return `00631L 收 ${fmt(lv.c, 2)}，20 日線 ${fmt(lv.ma20, 2)}，60 日高 ${fmt(lv.hi60, 2)}（離高點 ${spct(lv.dd)}）→ ` +
+    ({ 1: `全倉；收盤跌到 ${fmt(lv.stop, 2)} 以下就減碼／出場`, 0.5: `半倉；收盤跌破 20 日線（約 ${fmt(lv.ma20, 2)}）就全部出場` }[e] || `空手；收盤站上 20 日線（約 ${fmt(lv.ma20, 2)}）就進場`);
+}
+
 /* ---------------- 總覽 ---------------- */
 function renderHome() {
   const el = $("#p-home");
@@ -215,7 +320,7 @@ function renderHome() {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
     h += `<div class="banner ${s.acked ? "info" : "bad"} big">
       <div class="t">${s.acked ? "✓ 已處理：" : "🔔 進出場訊號："}${esc(SHORT[s.sl.key])} ${esc(stateName(s.ch.from))} → ${esc(stateName(s.ch.to))}</div>
-      <div>${esc(s.ch.date)} 收盤${s.ch.manual ? "（用你手動輸入的價格算的）" : ""}：${esc(s.sl.why)}</div>
+      <div>${esc(s.ch.date)} 收盤${s.ch.manual ? "（用你手動輸入的價格算的）" : ""}：${esc(whyNow(s.sl))}</div>
       <div class="order" style="margin-top:8px">${esc(a.when)}：${esc(a.what)}</div>
       <div>金額約 <b class="num">${wan(a.amt)}</b> 台幣${a.sh ? `，約 <b class="num">${fmt(a.sh)}</b> 股（以 ${esc(a.P.sym)} ${fmt(a.P.p, 2)} ${a.P.ccy} 估）` : ""}，帳戶：${esc(s.sl.acct)}。依據：${esc(C.from)}。</div>
       ${s.sl.key === "TW50h" && s.ch.to === 0 && LS.get("ph_on", false) ? `<div>你有開「0050 暫放另一半」：00631L 全部出場時，<b>0050 也一起賣掉</b>。</div>` : ""}
@@ -223,8 +328,8 @@ function renderHome() {
   }
   // 2) 資料抓不到
   if (st.list.length || st.runAge > 30) {
-    h += `<div class="banner warn"><b>⚠ 有價格沒抓到或太舊</b>：${st.list.map(x => `${esc(x.k)}（最後 ${esc(x.last || "無")}）`).join("、") || ""}${st.runAge > 30 ? `　自動更新已經 ${fmt(st.runAge)} 小時沒跑了` : ""}。
-      訊號可能是舊的。請打開元大 App 看今天收盤價，到「台美金三腳」頁的「價格抓不到時」輸入，網頁會幫你重算。</div>`;
+    h += `<div class="banner warn"><b>⚠ 資料有缺</b>：${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}${st.runAge > 30 ? `${st.list.length ? "；" : ""}自動更新已經 ${fmt(st.runAge)} 小時沒跑了` : ""}。
+      訊號可能不準。請到元大 App 查收盤價，到「台美金三腳」頁最下面的「手動補資料」填上，網頁會幫你重算。</div>`;
   }
   // 3) 接近觸發
   const near = sls.map(s => ({ s, t: nearInfo(s) })).filter(x => x.t);
@@ -239,7 +344,7 @@ function renderHome() {
 
   // 最新價格
   const PX = [["00631L", "00631L", "元"], ["QQQ", "QQQ（TQQQ 的訊號）", "美元"], ["TQQQ", "TQQQ", "美元"], ["GLDM", "GLDM 黃金", "美元"], ["0050", "0050", "元"]];
-  h += `<div class="card" style="margin-bottom:12px"><div class="row small" style="gap:6px 18px">${PX.filter(x => LIVE.px[x[0]]).map(([k, n, u]) => { const q = LIVE.px[k]; return `<span>${esc(n)} <b class="num">${fmt(q.c, 2)}</b> <span class="num ${q.chg >= 0 ? "pos" : "neg"}">${spct(q.chg)}</span> <span class="muted">${esc(q.d.slice(5))}</span></span>`; }).join("")}<span>美元 <b class="num">${fmt(fx(), 2)}</b></span></div></div>`;
+  h += `<div class="card" style="margin-bottom:12px"><div class="row small" style="gap:6px 18px">${PX.filter(x => LIVE.px[x[0]]).map(([k, n, u]) => { const q = LIVE.px[k]; const man = lastFill(k, q.d); return `<span>${esc(n)} <b class="num">${fmt(px(k), 2)}</b> ${man ? "" : `<span class="num ${q.chg >= 0 ? "pos" : "neg"}">${spct(q.chg)}</span> `}<span class="muted">${esc(man ? man.d.slice(5) + " 你補的" : q.d.slice(5))}</span></span>`; }).join("")}<span>美元 <b class="num">${fmt(fx(), 2)}</b></span></div></div>`;
   // 狀態卡
   h += `<div class="grid g3">` + sls.map(sl => {
     const P = priceOf(sl);
@@ -247,7 +352,7 @@ function renderHome() {
       <div class="row"><b>${esc(SHORT[sl.key])}</b><span class="muted small">${pct(sl.w, 0)}</span><span class="sp"></span><span class="chip ${stateCls(sl.stateNow)}">${stateName(sl.stateNow)}</span></div>
       <div class="muted small" style="margin-top:6px">${esc(sl.name)}</div>
       <div style="margin-top:6px">${esc(P.sym)} <b class="num">${fmt(P.p, 2)}</b> ${P.ccy}</div>
-      <div class="small" style="margin-top:6px">${esc(sl.kind === "hold" ? "長抱，不看訊號" : sl.why.split("→")[1] || "")}</div></a>`;
+      <div class="small" style="margin-top:6px">${esc(sl.kind === "hold" ? "長抱，不看訊號" : whyNow(sl).split("→")[1] || "")}</div></a>`;
   }).join("") + `</div>`;
 
   // 紙上模擬摘要
@@ -272,8 +377,8 @@ function renderTmg() {
   const st = staleList();
   const hv = LS.get("hold", {}) || {};
   let h = `<h2>台美金三腳：00631L 回撤出場 35%／TQQQ 趨勢 25%／黃金 40%</h2>`;
-  if (st.list.length) h += `<div class="banner warn"><b>⚠ 這些價格沒抓到或太舊：</b>${st.list.map(x => `${esc(x.k)}（最後 ${esc(x.last || "無")}${x.err ? "，" + esc(x.err.slice(0, 60)) : ""}）`).join("、")}。
-    自動更新每天會再試（台股 14:30 後、美股收盤後各一次，失敗一小時後重試，Yahoo → Stooq → Nasdaq／證交所／台銀）。<b>如果到晚上還是這樣</b>，請用元大 App 看收盤價，填在下面「價格抓不到時」，網頁會用一樣的規則幫你算。</div>`;
+  if (st.list.length) h += `<div class="banner warn"><b>⚠ 資料有缺：</b>${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}。
+    自動更新還會再試；急的話請到元大 App 查收盤價，填在下面「<a href="#tmg" onclick="setTimeout(()=>document.getElementById('data-card').scrollIntoView(),50)">手動補資料</a>」，網頁會用一樣的規則幫你算。</div>`;
   // 子策略卡
   h += `<div class="grid g3">` + sls.map(sl => sleeveCard(sl, C, H)).join("") + `</div>`;
   h += `<div class="card" style="margin-top:12px"><h3>怎麼操作（元大證券 App）</h3><div class="grid g3">
@@ -328,14 +433,7 @@ function renderTmg() {
     <label class="row small" style="margin-top:6px"><input type="checkbox" id="ph-on" ${LS.get("ph_on", false) ? "checked" : ""}> 00631L 半倉時，另一半先放 0050；00631L 全部出場時 0050 一起賣（你之前選的做法）</label>
     ${H ? `<div class="small" style="margin-top:6px">目前市值：00631L ${wan(H.v.TW50h)}、TQQQ ${wan(H.v.TQQQ200)}、黃金 ${wan(H.v.GOLD)}、0050 ${wan(H.v.PH)}、現金 ${wan(H.v.cash)}，合計 <b>${wan(H.v.total)}</b></div>` : ""}</div>`;
 
-  // 手動價格
-  const man = LS.get("manual", {});
-  h += `<div class="card" style="margin-top:12px"><h3>價格抓不到時：自己輸入今天收盤價</h3>
-    <div class="muted small">只有在上面出現「沒抓到」警告時才需要。輸入元大 App 上的<b>今天收盤價</b>，網頁會用跟回測一樣的規則重算；只在今天有效。</div>
-    <form id="man-f" class="grid g3" style="margin-top:8px">
-      <label class="f">00631L 今天收盤<input name="TW50h" type="number" step="0.01" inputmode="decimal" value="${man.TW50h && man.TW50h.date === today() ? man.TW50h.px : ""}"></label>
-      <label class="f">QQQ 今天收盤（美元）<input name="TQQQ200" type="number" step="0.01" inputmode="decimal" value="${man.TQQQ200 && man.TQQQ200.date === today() ? man.TQQQ200.px : ""}"></label>
-      <div class="row"><button type="submit">重算</button><button type="button" class="btn ghost" id="man-clear">清除</button></div></form></div>`;
+  h += dataCard();
 
   // 圖和歷史
   h += `<div class="card" style="margin-top:12px"><h3>紙上模擬（${esc(B.start)} 起，每 1 元）</h3><div class="chart"><canvas id="c-tmg"></canvas></div>
@@ -347,8 +445,7 @@ function renderTmg() {
   $("#hold-f").addEventListener("submit", e => { e.preventDefault(); const f = new FormData(e.target); const o = {}; for (const [k, v] of f) o[k] = v === "" ? 0 : +v; LS.set("hold", o); renderTmg(); });
   $("#hold-clear").addEventListener("click", () => { LS.set("hold", null); renderTmg(); });
   $("#ph-on").addEventListener("change", e => { LS.set("ph_on", e.target.checked); renderTmg(); });
-  $("#man-f").addEventListener("submit", e => { e.preventDefault(); const f = new FormData(e.target); const o = {}; for (const [k, v] of f) if (v !== "") o[k] = { date: today(), px: +v }; LS.set("manual", o); renderTmg(); });
-  $("#man-clear").addEventListener("click", () => { LS.set("manual", {}); renderTmg(); });
+  bindDataCard(renderTmg);
   lineChart("c-tmg", [{ label: "台美金三腳（紙上）", data: B.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--gold") }], false);
 }
 
@@ -379,9 +476,10 @@ function sleeveCard(sl, C, H) {
   const qty = toShares(sl, tgt);
   return `<div class="card sl ${sl.key}">
     <div class="row"><h3 style="margin:0">${esc(SHORT[sl.key])}</h3><span class="muted small">權重 ${pct(sl.w, 0)}</span><span class="sp"></span><span class="chip ${stateCls(sl.stateNow)}">${stateName(sl.stateNow)}</span></div>
-    <div class="muted small">${esc(sl.name)}｜${esc(sl.acct)}${sl.manual != null ? "｜用你輸入的價格" : ""}</div>
+    <div class="muted small">${esc(sl.name)}｜${esc(sl.acct)}${sl.manual != null ? `｜含你補的 ${sl.manual.join("、")}` : ""}</div>
     ${meter}
-    <div class="small" style="margin-top:6px">${esc(sl.kind === "hold" ? "長期持有" : sl.why)}</div>
+    <div class="small" style="margin-top:6px">${esc(sl.kind === "hold" ? "長期持有" : whyNow(sl))}</div>
+    <div class="small muted" style="margin-top:4px">資料：${dataItems(sl.key).filter(it => it.sym !== "GLD" && (it.sym !== "0050" || LS.get("ph_on", false))).map(it => { const t = issueText(it, itemIssue(it)); return `${esc(SYMN[it.sym] || it.sym)} ${esc(it.src || "—")}・到 ${esc((it.last || "—").slice(5))} ${t.length ? '<b class="neg">有缺</b>' : "✓"}`; }).join("；") || "—"}</div>
     <div style="margin-top:8px">目標部位：<b class="num">${wan(tgt)}</b>${qty ? `（約 ${fmt(qty)} 股 ${esc(P.sym)} @ ${fmt(P.p, 2)} ${P.ccy}）` : ""}</div>
     ${sl.last_change ? `<div class="muted small">上次訊號：${esc(sl.last_change.date)} ${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}</div>` : ""}
     <details><summary>進出場規則</summary>${rules}</details></div>`;
@@ -411,7 +509,8 @@ function renderWd() {
   if (now < 0.8 * cap) { k = 0; why = "資產低於本金 80%：今年先停領，用活存的預備金過"; }
   else if (now < cap || (ly != null && ly < 0)) { k = 0.5; why = `${now < cap ? "資產低於本金" : `去年虧損 ${spct(ly)}`}：壞年，只領一半`; }
   else if (now >= 1.3 * cap && ly != null && ly >= 0.2) { k = 1.5; why = `資產 ≥ 本金 1.3 倍、去年賺 ${spct(ly)}：好年，可以領 1.5 倍`; }
-  const flexBase = cap * W.flex.base;
+  const FL = (W.flex_d && W.flex_d[String(cfg.delay)]) || W.flex;
+  const flexBase = cap * FL.base;
   // 各種領法「現在」每月多少（讓你自己選）
   const rate0 = scen[0].safe.w;               // 馬上開始領的安全比例（以當時資產為本金）
   const opts = [
@@ -439,6 +538,14 @@ function renderWd() {
     <label class="f">開始投入的日期<input name="start" type="date" value="${esc(cfg.start)}"></label>
     <label class="f">什麼時候開始領<select name="delay"><option value="0" ${cfg.delay == 0 ? "selected" : ""}>馬上開始領</option><option value="12" ${cfg.delay == 12 ? "selected" : ""}>第 1 年不領，第 2 年年初開始領</option><option value="60" ${cfg.delay == 60 ? "selected" : ""}>前 5 年不領，第 6 年開始領</option></select></label>
   </form><div class="muted small">現在資產：<b>${wan(now)}</b>（${esc(nowFrom)}）。價格每天收盤後自動更新，這頁的數字會跟著變。</div></div>`;
+  // 今年屬於哪一種年
+  const yearType = k === 1.5 ? ["好年：多領", "ok"] : k === 1 ? ["普通年：照基本額", "ok"] : k === 0.5 ? ["壞年：少領", "warn"] : ["很差的年：停領", "bad"];
+  const ratio = now / cap;
+  h += `<div class="banner ${yearType[1]} big" style="margin-top:12px">
+    <div class="t">${started ? "今年" : "如果今年就開始領"}：${yearType[0]} → 每月 ${fmt(flexBase * k)} 元</div>
+    <div>一年 <b class="num">${fmt(flexBase * k * 12)}</b> 元（一月一次領出）。判斷依據：現在資產 ${wan(now)} ÷ 本金 ${wan(cap)} ＝ <b>${fmt(ratio, 2)} 倍</b>；去年（${+today().slice(0, 4) - 1}）報酬 <b>${spct(ly)}</b>。</div>
+    <div class="small" style="margin-top:4px">規則：≥ 1.3 倍且去年 ≥ +20% → 1.5 倍；≥ 1 倍且去年沒虧 → 1 倍；低於本金或去年虧 → 0.5 倍；低於 0.8 倍 → 停領。基本額 ${fmt(flexBase)} ＝ 本金 × ${pct(FL.base, 3)}。
+    不用這個規則的話，固定最安全額是每月 <b>${fmt(base)}</b>。${H ? "" : "（現在資產是估的；到「台美金三腳」頁填持股會更準）"}</div></div>`;
   // 這個月的提醒
   h += `<div class="banner ${started ? pick.cls : "info"} big" style="margin-top:12px">
     <div class="t">${started ? `這個月建議領：${fmt(pick.v)} 元（${esc(pick.lab)}）` : `還在累積期：再 ${cfg.delay - months} 個月開始領（${esc(addMonths(cfg.start, cfg.delay))} 起）`}</div>
@@ -455,7 +562,14 @@ function renderWd() {
       <li><b>最安全</b>＝2000 個平行宇宙裡，至少 90% 的宇宙 20 年後還有本金、而且領光的不超過 1%。</li>
       <li><b>中位數</b>＝每個宇宙「能領多少還保本」排起來的中間值：一半的宇宙領得到，另一半會不夠。只能當「運氣普通」的參考。</li>
       <li><b>回頭看平均每月賺</b>＝（那一年的資產 − 本金 ＋ 已經領出來的錢）÷ 月數。</li>
-      <li>平行宇宙＝把台美金三腳 20 年的真實月報酬，一段一段（平均 12 個月）打散重組成 2000 種未來。</li></ul>`;
+      <li>平行宇宙＝把台美金三腳 20 年的真實月報酬，一段一段（平均 12 個月）打散重組成 2000 種未來。</li></ul>
+    <details class="card" style="margin-top:8px"><summary>公式和計算細節（用 ${wan(cap)} 代入）</summary><ol class="rules small">
+      <li><b>最安全每月</b> ＝ 本金 × 安全比例。安全比例是用二分法在 2000 個宇宙裡試出來的：馬上領 ${pct(scen[0].safe.w, 3)}、第 2 年起 ${pct(scen[12].safe.w, 3)}、第 6 年起 ${pct(scen[60].safe.w, 3)}。<br>例：${wan(cap)} × ${pct(S.safe.w, 3)} ＝ <b>${fmt(cap * S.safe.w)}</b>。</li>
+      <li><b>中位數每月</b> ＝ 本金 × 中位比例（每個宇宙各自能領多少，取中間值）：馬上領 ${pct(scen[0].uni.med, 3)}、第 2 年起 ${pct(scen[12].uni.med, 3)}、第 6 年起 ${pct(scen[60].uni.med, 3)}。</li>
+      <li><b>回頭看平均每月賺</b> ＝（第 N 年底資產 − 本金 ＋ 已領出的錢）÷（N × 12）。每個宇宙各算一次，再取差的 10%／中位數／好的 10%。</li>
+      <li><b>都不領平均每月賺</b> ＝（本金 × 第 N 年的倍數 − 本金）÷（N × 12）。中位數倍數：10 年 ${fmt(W.nw10.v_med, 2)} 倍、20 年 ${fmt(W.nw20.v_med, 2)} 倍。<br>例：（${wan(cap)} × ${fmt(W.nw10.v_med, 2)} − ${wan(cap)}）÷ 120 ≈ <b>${fmt(cap * (W.nw10.v_med - 1) / 120)}</b>。</li>
+      <li>想換數字自己算 → 下面「自己帶數字算」。</li></ol></details>`;
+  h += calcCard();
   // 不領
   h += `<div class="card" style="margin-top:12px"><h3>都不領的話（${wan(cap)}）</h3><div class="tw"><table class="tbl">
     <tr><th></th><th class="r">差的 10%</th><th class="r">中位數</th><th class="r">好的 10%</th></tr>
@@ -472,7 +586,7 @@ function renderWd() {
       <tr${k === 1 ? ' style="background:var(--chip)"' : ""}><td>資產在本金以上，去年沒虧（普通年）</td><td class="r num">${fmt(flexBase)}</td></tr>
       <tr${k === 0.5 ? ' style="background:var(--chip)"' : ""}><td>資產低於本金，或去年虧錢（壞年）</td><td class="r num">${fmt(flexBase * 0.5)}（一半）</td></tr>
       <tr${k === 0 ? ' style="background:var(--chip)"' : ""}><td>資產低於本金 80%</td><td class="r num">0（停領，用預備金）</td></tr></table></div>
-    <div class="small" style="margin-top:6px">灰底是今年的情況（${esc(why)}；去年報酬 ${spct(ly)}）。平行宇宙結果：20 年平均每月領到中位數 <b>${fmt(cap * W.flex.avg_med)}</b>、差的 10% 也有 ${fmt(cap * W.flex.avg_p10)}；${pct(W.flex.keep, 0)} 的宇宙 20 年後還保本；最差的 10% 宇宙會遇到 ${fmt(W.flex.stop_p90)} 年停領。</div>
+    <div class="small" style="margin-top:6px">灰底是今年的情況（${esc(why)}；去年報酬 ${spct(ly)}）。平行宇宙結果：開始領之後到第 20 年，平均每月領到中位數 <b>${fmt(cap * FL.avg_med)}</b>、差的 10% 也有 ${fmt(cap * FL.avg_p10)}；${pct(FL.keep, 0)} 的宇宙 20 年後還保本；最差的 10% 宇宙會遇到 ${fmt(FL.stop_p90)} 年停領。</div>
     <div class="muted small">適合有其他收入、壞年可以少花的人；每月一定要這筆錢的人用固定額。台美金三腳一年報酬：差的 10% ${spct(W.yr.p10)}、中位數 ${spct(W.yr.med)}、好的 10% ${spct(W.yr.p90)}，大約每 6 年有 1 年虧錢。</div></div>`;
   // 教學
   const sls = sleevesNow(); const oo = orders(sls, now, H);
@@ -489,8 +603,100 @@ function renderWd() {
   el.innerHTML = h;
   $("#wd-f").addEventListener("change", () => { const f = new FormData($("#wd-f")); LS.set("wd", { ...cfg, cap: +f.get("cap"), start: f.get("start") || today(), delay: +f.get("delay") }); renderWd(); });
   el.querySelectorAll("[data-pick]").forEach(r => r.addEventListener("click", () => { LS.set("wd", { ...cfg, pick: r.dataset.pick }); renderWd(); }));
+  bindCalc();
 }
 function addMonths(d, m) { const x = new Date(d); x.setMonth(x.getMonth() + m); return x.toISOString().slice(0, 10); }
+
+/* ---------------- 自己帶數字算：在瀏覽器裡跑平行宇宙 ---------------- */
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function makeUni(R, N, M, blk, seed) {
+  const r = mulberry(seed); const L = R.length; const Z = new Float64Array(N * M);
+  for (let i = 0; i < N; i++) { let c = 0; for (let j = 0; j < M; j++) { c = (j === 0 || r() < 1 / blk) ? Math.floor(r() * L) : (c + 1) % L; Z[i * M + j] = R[c]; } }
+  return Z;
+}
+function runW(Z, N, M, cap, W, delay, months) {
+  const v = new Float64Array(N), got = new Float64Array(N); let ruin = 0, keep = 0;
+  for (let i = 0; i < N; i++) {
+    let x = cap, g = 0, dead = false;
+    for (let j = 0; j < months; j++) {
+      if (dead) break;
+      x *= 1 + Z[i * M + j];
+      if (j >= delay) { const t = Math.min(W, Math.max(x, 0)); x -= t; g += t; }
+      if (x <= 1) { dead = true; x = 0; }
+    }
+    v[i] = x; got[i] = g; if (dead) ruin++; if (x >= cap) keep++;
+  }
+  return { v, got, keep: keep / N, ruin: ruin / N };
+}
+function qtl(a, p) { const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.round(p / 100 * (s.length - 1))))]; }
+function calcRun(o) {
+  const R = STAT.bm.nc_B; const M = 240;
+  const Z = makeUni(R, o.N, M, o.blk, 1);
+  // 1) 最安全：二分搜尋，找「保本機率 ≥ 門檻、領光 ≤ 上限」的最大每月金額
+  let lo = 0, hi = o.cap * 0.1;
+  for (let k = 0; k < 22; k++) { const m = (lo + hi) / 2; const r = runW(Z, o.N, M, o.cap, m, o.delay, M); if (r.keep >= o.keepP && r.ruin <= o.ruinP) lo = m; else hi = m; }
+  const safe = lo;
+  // 2) 中位數：每個宇宙各自找「領到第 20 年還保本」的最大金額，再取中間那個
+  const per = new Float64Array(o.N);
+  for (let i = 0; i < o.N; i++) {
+    let a = 0, b = o.cap * 0.15;
+    for (let k = 0; k < 20; k++) {
+      const m = (a + b) / 2; let x = o.cap, dead = false;
+      for (let j = 0; j < M; j++) { x *= 1 + Z[i * M + j]; if (j >= o.delay) x -= m; if (x <= 1) { dead = true; break; } }
+      if (!dead && x >= o.cap) a = m; else b = m;
+    }
+    per[i] = a;
+  }
+  const med = qtl(per, 50);
+  const look = W => { const r = runW(Z, o.N, M, o.cap, W, o.delay, o.yrs * 12); const p = Array.from(r.v, (x, i) => (x - o.cap + r.got[i]) / (o.yrs * 12)); return { p10: qtl(p, 10), med: qtl(p, 50), p90: qtl(p, 90), v: qtl(r.v, 50), v10: qtl(r.v, 10), got: qtl(r.got, 50), below: Array.from(r.v).filter(x => x < o.cap).length / o.N }; };
+  const mine = o.W ? (() => { const r = runW(Z, o.N, M, o.cap, o.W, o.delay, M); return { keep: r.keep, ruin: r.ruin, lb: look(o.W) }; })() : null;
+  const nw = look(0);
+  return { safe, med, lbSafe: look(safe), lbMed: look(med), nw, mine };
+}
+function calcCard() {
+  const c = Object.assign({ cap: 5_000_000, delay: 60, yrs: 10, W: "", N: 2000, blk: 12, keepP: 90, ruinP: 1 }, LS.get("calc", {}));
+  return `<div class="card" style="margin-top:12px" id="calc-card"><h3>自己帶數字算（在你的手機／電腦上跑平行宇宙）</h3>
+    <div class="muted small">用台美金三腳 20 年（${STAT.bm.nc_B.length} 個月）的真實月報酬，照下面的設定重組出平行宇宙，算法跟上面的表一樣。改數字後按「計算」，大約 1–5 秒。</div>
+    <form id="calc-f" class="grid g4" style="margin-top:8px">
+      <label class="f">本金<input name="cap" type="number" value="${c.cap}"></label>
+      <label class="f">第幾個月開始領（0＝馬上）<input name="delay" type="number" min="0" max="120" value="${c.delay}"></label>
+      <label class="f">回頭看第幾年<input name="yrs" type="number" min="1" max="20" value="${c.yrs}"></label>
+      <label class="f">我想每月領（可空白）<input name="W" type="number" value="${c.W}"></label>
+      <label class="f">平行宇宙數<select name="N">${[500, 1000, 2000].map(n => `<option ${+c.N === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label class="f">每段平均幾個月<input name="blk" type="number" min="1" max="60" value="${c.blk}"></label>
+      <label class="f">「安全」＝ 20 年後保本機率 ≥（%）<input name="keepP" type="number" min="50" max="99" value="${c.keepP}"></label>
+      <label class="f">「安全」＝ 領光機率 ≤（%）<input name="ruinP" type="number" min="0" max="20" step="0.5" value="${c.ruinP}"></label>
+      <div class="row"><button type="submit">計算</button></div></form>
+    <div id="calc-out" style="margin-top:8px"></div></div>`;
+}
+function bindCalc() {
+  const f = $("#calc-f"); if (!f) return;
+  f.addEventListener("submit", e => {
+    e.preventDefault(); const fd = new FormData(f); const c = Object.fromEntries([...fd].map(([k, v]) => [k, v === "" ? "" : +v])); LS.set("calc", c);
+    $("#calc-out").innerHTML = `<div class="muted">計算中…</div>`;
+    setTimeout(() => {
+      const o = { cap: c.cap, delay: c.delay | 0, yrs: c.yrs | 0, W: c.W || 0, N: c.N, blk: c.blk, keepP: c.keepP / 100, ruinP: c.ruinP / 100 };
+      const t0 = performance.now(); const r = calcRun(o); const ms = performance.now() - t0;
+      const m = o.yrs * 12;
+      const lbRow = (lab, L) => `<tr><td>${lab}</td><td class="r num">${fmt(L.p10)}</td><td class="r num"><b>${fmt(L.med)}</b></td><td class="r num">${fmt(L.p90)}</td></tr>`;
+      $("#calc-out").innerHTML = `
+        <div class="grid g3">
+          <div class="card kpi"><div class="l">最安全每月</div><div class="v num pos">${fmt(r.safe)}</div><div class="small muted">＝ 本金 × ${pct(r.safe / o.cap, 3)}</div></div>
+          <div class="card kpi"><div class="l">中位數每月</div><div class="v num">${fmt(r.med)}</div><div class="small muted">＝ 本金 × ${pct(r.med / o.cap, 3)}</div></div>
+          ${r.mine ? `<div class="card kpi"><div class="l">你想領的 ${fmt(o.W)}</div><div class="v num ${r.mine.keep >= o.keepP && r.mine.ruin <= o.ruinP ? "pos" : "neg"}">${pct(r.mine.keep, 0)} 保本</div><div class="small muted">領光機率 ${pct(r.mine.ruin, 1)}；${r.mine.keep >= o.keepP && r.mine.ruin <= o.ruinP ? "在安全範圍內" : "超過安全範圍"}</div></div>` : ""}</div>
+        <div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>第 ${o.yrs} 年回頭看：平均每月賺（含已領）</th><th class="r">差的 10%</th><th class="r">中位數</th><th class="r">好的 10%</th></tr>
+          ${lbRow("照最安全額領", r.lbSafe)}${lbRow("照中位數領", r.lbMed)}${r.mine ? lbRow(`照你想領的 ${fmt(o.W)}`, r.mine.lb) : ""}${lbRow("都不領", r.nw)}</table></div>
+        <details open><summary>計算細節（公式）</summary><ol class="rules small">
+          <li><b>平行宇宙</b>：從 ${STAT.bm.nc_B.length} 個月的真實月報酬裡隨機挑一個月開始，接著照順序往下取；每個月有 1/${o.blk} 的機率跳到另一個隨機月份。重複 240 個月（20 年），做 ${o.N} 次。</li>
+          <li><b>每個月</b>：資產 ＝ 上月資產 ×（1 ＋ 當月報酬）；第 ${o.delay + 1} 個月起再減掉每月提領額。資產 ≤ 0 就算「領光」。</li>
+          <li><b>最安全每月</b>：用二分法試不同金額，找出「第 20 年底資產 ≥ 本金的宇宙 ≥ ${pct(o.keepP, 0)}、領光的宇宙 ≤ ${pct(o.ruinP, 1)}」的最大金額 ＝ <b>${fmt(r.safe)}</b>。</li>
+          <li><b>中位數每月</b>：每個宇宙各自找出「領到第 20 年還保本」的最大金額，${o.N} 個金額排好取中間那個 ＝ <b>${fmt(r.med)}</b>（一半宇宙撐得住、一半撐不住）。</li>
+          <li><b>回頭看平均每月賺</b>：每個宇宙算 （第 ${o.yrs} 年底資產 − 本金 ＋ 已領出的錢）÷ ${m} 個月，再取差的 10%／中位數／好的 10%。<br>例：照最安全額領，中位數宇宙第 ${o.yrs} 年底資產約 ${wan(r.lbSafe.v)}、已領約 ${wan(r.lbSafe.got)} → （${wan(r.lbSafe.v)} − ${wan(o.cap)} ＋ ${wan(r.lbSafe.got)}）÷ ${m} ≈ ${fmt((r.lbSafe.v - o.cap + r.lbSafe.got) / m)}（每一欄是各宇宙分別算完再排序，所以跟這個例子會有一點差）。</li>
+          <li><b>都不領</b>：（第 ${o.yrs} 年底資產 − 本金）÷ ${m}；中位數宇宙第 ${o.yrs} 年底約 ${wan(r.nw.v)}。</li></ol>
+          <div class="muted small">算了 ${fmt(ms / 1000, 1)} 秒。宇宙數或每段月數改了，結果會小幅變動，這是正常的抽樣差異。</div></details>`;
+    }, 30);
+  });
+}
 
 /* ---------------- 觀察區 ---------------- */
 function renderObs() {

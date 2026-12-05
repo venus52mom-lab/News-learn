@@ -309,7 +309,7 @@ def sim(cache, key, nm, desc, W):
         s = signal(sp["kind"], own_c, sp.get("n"))
         m = dict(zip(own_d, s))
         SIG[j] = np.nan_to_num(ff(m), nan=0.0)
-        LV[j] = levels(j, own_c) | {"date": own_d[-1], "hist": [round(x, 4) for x in own_c[-205:]] if sp["kind"] != "hold" else []}
+        LV[j] = levels(j, own_c) | {"date": own_d[-1], "hist": [round(x, 4) for x in own_c[-205:]] if sp["kind"] != "hold" else [], "hist_d": own_d[-205:] if sp["kind"] != "hold" else []}
         # 最近一次訊號改變
         ch = None
         for i in range(len(s) - 1, 0, -1):
@@ -455,6 +455,14 @@ def alerts(out):
         st = out["status"].get(k) or {}
         if not st.get("ok") or not st.get("last") or (today - date.fromisoformat(st["last"])).days > 4:
             bad.append(f"{k}（最後 {st.get('last') or '無'}）")
+    for key in ("TW50h", "TQQQ200", "GOLD"):
+        for it in (out.get("data") or {}).get(key, []):
+            if it["sym"] in ("GLD", "0050"):
+                continue
+            if it["miss"]:
+                msgs.append((f"miss:{it['sym']}:{it['miss'][-1]}", f"⚠ {it['sym']} 漏了 {len(it['miss'])} 天的資料：{'、'.join(it['miss'][-5:])}。請到控制台「台美金三腳」頁的「手動補資料」補上收盤價。"))
+            if it["behind"]:
+                bad.append(f"{it['sym']}（落後，只到 {it['last']}）")
     if bad:
         msgs.append((f"stale:{today}", "⚠ 這些價格沒抓到或太舊：" + "、".join(bad) + "。請到元大 App 看收盤價，填到控制台「台美金三腳」頁重算。"))
     if today.weekday() < 5 and today.day <= 3:
@@ -462,6 +470,38 @@ def alerts(out):
         if today.month == 1:
             msgs.append((f"jan:{today:%Y}", "💰 一月是領錢月：到控制台「提領」頁看今年可以領多少、從哪一腳拿。"))
     return msgs
+
+
+PEERS = {"TW": ["00631L", "0050", "TWII"], "US": ["QQQ", "TQQQ", "SOXX", "SOXL", "GLD", "GLDM"]}
+
+
+def data_check(cache, status, k, window=260):
+    """跟同市場其他商品比對：別人有、它沒有的交易日＝漏掉；所有來源都沒有的平日＝多半休市（列出最近 30 天的給你確認）"""
+    st = status.get(k) or {}
+    own = cache.get(k) or {"d": []}
+    ds = set(own["d"])
+    mkt = SYMS[k][3]
+    peers = PEERS.get(mkt, [])
+    U = set()
+    for p in peers:
+        U |= set((cache.get(p) or {"d": []})["d"][-(window + 40):])
+    U = sorted(U)
+    lo = U[-window] if len(U) >= window else (U[0] if U else "9999")
+    first = own["d"][0] if own["d"] else "9999"
+    miss = [d for d in U if d >= lo and d >= first and d not in ds]
+    peer_last = U[-1] if U else None
+    maybe = []
+    if mkt in ("TW", "US") and U:
+        start = (date.fromisoformat(U[-1]) - timedelta(days=30))
+        for a, b in zip(U, U[1:]):
+            da, db = date.fromisoformat(a), date.fromisoformat(b)
+            for i in range(1, (db - da).days):
+                x = da + timedelta(days=i)
+                if x.weekday() < 5 and x >= start:
+                    maybe.append(x.isoformat())
+    return {"sym": k, "src": st.get("src"), "ok": bool(st.get("ok")), "last": own["d"][-1] if own["d"] else None,
+            "peer_last": peer_last, "behind": bool(peer_last and own["d"] and own["d"][-1] < peer_last),
+            "miss": miss[-30:], "maybe": maybe, "err": st.get("err") or []}
 
 
 def main():
@@ -480,6 +520,13 @@ def main():
         except Exception as e:
             r = None; print("sim", key, e, file=sys.stderr)
         out["combos"].append(r or {"key": key, "name": nm, "desc": desc, "error": "資料不足，算不出來"})
+    out["data"] = {
+        "TW50h": [("訊號＋下單", data_check(cache, status, "00631L")), ("0050 暫放", data_check(cache, status, "0050"))],
+        "TQQQ200": [("訊號（QQQ）", data_check(cache, status, "QQQ")), ("下單價格", data_check(cache, status, "TQQQ")), ("匯率", data_check(cache, status, "FX"))],
+        "GOLD": [("下單價格（GLDM）", data_check(cache, status, "GLDM")), ("紙上模擬用（GLD）", data_check(cache, status, "GLD")), ("匯率", data_check(cache, status, "FX"))],
+        "OTHER": [("美元現金利率（只影響紙上模擬）", data_check(cache, status, "IRX"))],
+    }
+    out["data"] = {k: [{"role": r, **v} for r, v in L] for k, L in out["data"].items()}
     json.dump(out, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"))
     try:
         telegram(alerts(out))
