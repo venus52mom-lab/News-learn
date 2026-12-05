@@ -30,33 +30,107 @@ FEE_C, FUND = 0.0006, 0.0001 / 96
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
-# ---------------- 幣安 5 分 K ----------------
-def klines(sym, start_ms, end_ms):
+# ---------------- 幣價 5 分 K：4 個來源 ----------------
+def _get(u, timeout=30):
+    return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=timeout).read()
+
+
+def src_binance_api(sym, t, end):
+    """① 幣安公開資料站 API（一次 1000 根）"""
     rows = []
-    t = start_ms
-    while t < end_ms:
-        for attempt in range(4):
-            try:
-                u = f"https://data-api.binance.vision/api/v3/klines?symbol={sym}&interval=5m&startTime={t}&limit=1000"
-                j = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=30).read())
-                break
-            except Exception as e:
-                if attempt == 3:
-                    raise
-                time.sleep(3 + 5 * attempt)
+    while t < end:
+        j = json.loads(_get(f"https://data-api.binance.vision/api/v3/klines?symbol={sym}&interval=5m&startTime={t}&limit=1000"))
         if not j:
             break
-        rows += [(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in j if int(r[6]) < end_ms]
+        rows += [(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in j if int(r[6]) < end]
         nt = int(j[-1][0]) + 300_000
         if nt <= t or len(j) < 1000:
             break
-        t = nt
-        time.sleep(0.15)
+        t = nt; time.sleep(0.15)
     return rows
 
 
+def src_binance_zip(sym, t, end):
+    """② 幣安歷史檔案庫（每天一個壓縮檔，前一天的隔天才有）"""
+    import io, zipfile
+    rows = []
+    d = datetime.fromtimestamp(t / 1000, timezone.utc).date()
+    last = datetime.fromtimestamp(end / 1000, timezone.utc).date()
+    while d <= last:
+        try:
+            z = zipfile.ZipFile(io.BytesIO(_get(f"https://data.binance.vision/data/spot/daily/klines/{sym}/5m/{sym}-5m-{d}.zip", 60)))
+            for line in z.read(z.namelist()[0]).decode().splitlines():
+                f = line.split(",")
+                ts = int(f[0]); ts = ts // 1000 if ts > 1e14 else ts
+                if t <= ts < end:
+                    rows.append((ts, float(f[1]), float(f[2]), float(f[3]), float(f[4])))
+        except Exception:
+            if rows:
+                break               # 今天的檔案還沒出來：到這裡為止
+            if d < last:
+                raise
+        d += timedelta(days=1)
+    return rows
+
+
+def src_okx(sym, t, end):
+    """③ OKX（一次 100 根，從新往舊翻）"""
+    inst = {"BTCUSDT": "BTC-USDT", "ETHUSDT": "ETH-USDT"}[sym]
+    rows, after = [], end
+    for _ in range(3000):
+        j = json.loads(_get(f"https://www.okx.com/api/v5/market/history-candles?instId={inst}&bar=5m&after={after}&limit=100"))
+        data = j.get("data") or []
+        if not data:
+            break
+        for r in data:
+            ts = int(r[0])
+            if t <= ts < end and r[8] == "1":           # 只要已經收完的 K 棒
+                rows.append((ts, float(r[1]), float(r[2]), float(r[3]), float(r[4])))
+        after = int(data[-1][0])
+        if after <= t:
+            break
+        time.sleep(0.12)
+    return sorted(rows)
+
+
+def src_coinbase(sym, t, end):
+    """④ Coinbase（美元報價，跟 USDT 差不到千分之一；一次 300 根）"""
+    pid = {"BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD"}[sym]
+    rows, s = [], t
+    while s < end:
+        e = min(end, s + 300 * 300_000)
+        iso = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        j = json.loads(_get(f"https://api.exchange.coinbase.com/products/{pid}/candles?granularity=300&start={iso(s)}&end={iso(e - 1)}"))
+        for r in j:
+            ts = int(r[0]) * 1000
+            if t <= ts < end - 300_000:
+                rows.append((ts, float(r[3]), float(r[2]), float(r[1]), float(r[4])))
+        s = e; time.sleep(0.2)
+    return sorted(rows)
+
+
+SOURCES = [("幣安 API", src_binance_api), ("幣安檔案庫", src_binance_zip), ("OKX", src_okx), ("Coinbase", src_coinbase)]
+
+
+def fetch_range(sym, t0, end):
+    """依序用 4 個來源，從 t0 接到現在；前一個來源抓不完，下一個接著補"""
+    rows, used, errs, t = [], [], [], t0
+    for nm, fn in SOURCES:
+        if t >= end - 15 * 60_000:
+            break
+        try:
+            got = [r for r in fn(sym, t, end) if r[0] >= t]
+        except Exception as e:
+            errs.append(f"{nm}：{str(e)[:80]}"); continue
+        if got:
+            rows += got; used.append(f"{nm} {len(got)} 根"); t = got[-1][0] + 300_000
+        else:
+            errs.append(f"{nm}：沒有新資料")
+    return rows, used, errs, t >= end - 15 * 60_000
+
+
 def load_bn():
-    """快取有就從最後一根接著抓，沒有就從 CRYPTO_FROM 全部抓（約 400 次請求）"""
+    """快取有就從最後一根接著抓，沒有就從 CRYPTO_FROM 全部抓"""
     os.makedirs(CACHE_DIR, exist_ok=True)
     start = int(pd.Timestamp(CRYPTO_FROM, tz="UTC").timestamp() * 1000)
     now = int(time.time() * 1000) // 300_000 * 300_000
@@ -70,11 +144,9 @@ def load_bn():
     for s in ("BTCUSDT", "ETHUSDT"):
         old = have.get(s)
         t0 = int(old[-1, 0]) + 300_000 if old is not None and len(old) else start
-        try:
-            new = np.array(klines(s, t0, now), float).reshape(-1, 5)
-            status[s] = {"ok": True, "new": len(new)}
-        except Exception as e:
-            new = np.zeros((0, 5)); status[s] = {"ok": False, "err": str(e)[:120]}
+        rows, used, errs, done = fetch_range(s, t0, now)
+        new = np.array(rows, float).reshape(-1, 5)
+        status[s] = {"ok": done, "used": used, "err": errs if not done else []}
         arr = new if old is None else np.vstack([old, new])
         if len(arr):
             _, idx = np.unique(arr[:, 0], return_index=True)

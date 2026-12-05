@@ -252,8 +252,9 @@ function dataCard() {
       const man = lastFill(it.sym, it.last);
       return `<div style="padding:8px 0;border-top:1px solid var(--line)">
         <div class="row" style="gap:6px 10px"><b>${esc(SYMN[it.sym] || it.sym)}</b><span class="muted small">${esc(it.role)}</span><span class="sp"></span><span class="chip ${cls}">${!t.length ? "完整" : minor ? "有缺（影響小）" : "有缺"}</span></div>
-        <div class="small">來源：<b>${esc(it.src || "沒抓到")}</b>・最新到 <span class="num">${esc(it.last || "—")}</span>${man ? `・你補到 <span class="num">${esc(man.d)}</span>` : ""}</div>
+        <div class="small">這次用：<b>${esc(it.src || "沒抓到")}</b>・最新到 <span class="num">${esc(it.last || "—")}</span>${man ? `・你補到 <span class="num">${esc(man.d)}</span>` : ""}</div>
         ${t.length ? `<div class="small ${minor ? "" : "neg"}">${t.map(esc).join("<br>")}</div>` : ""}
+        ${(it.srcs || []).length ? `<div class="small muted">來源順序（${it.srcs.length} 個）：${it.srcs.map(esc).join(" → ")}</div>` : ""}
         ${s.maybe.length ? `<div class="small muted">所有來源都沒有：${s.maybe.join("、")}（多半是休市；那天如果有開盤，請補上）</div>` : ""}</div>`;
     }).join("");
     if (lines) groups.push(`<div class="card" style="padding:10px 14px"><b class="${key === "OTHER" ? "muted" : ""}">${esc(SLN[key])}</b>${lines}</div>`);
@@ -270,7 +271,7 @@ function dataCard() {
   const F = LS.get("fill", {});
   const flist = Object.entries(F).flatMap(([k, m]) => Object.entries(m).map(([d, v]) => [k, d, v])).sort((a, b) => a[1] < b[1] ? 1 : -1);
   return `<div class="card" style="margin-top:12px" id="data-card"><h3>資料來源與缺漏</h3>
-    <div class="muted small">自動更新的順序：Yahoo → Stooq → Nasdaq（美股）／證交所（台股）／台銀、匯率 API（匯率）。「漏了」＝同市場其他商品那天有收盤、它卻沒有。</div>
+    <div class="muted small">每一支都有 3 個以上的來源：美股 Yahoo → Stooq → Nasdaq → FinMind；台股 Yahoo → 證交所 → FinMind；匯率 Yahoo → Stooq → 台銀 → 兩個匯率 API。第一個抓到的為主，最新日期不夠新就用下一個補。「漏了」＝同市場其他商品那天有收盤、它卻沒有。</div>
     <div class="grid g2" style="margin-top:8px">${groups.join("")}</div>
     <h3 style="margin-top:14px">手動補資料</h3>
     <div class="muted small">有「有缺」的時候，到元大 App 查那一天的<b>收盤價</b>填進來，網頁會用跟回測一樣的規則重算訊號和股數。只存在這台裝置；之後自動更新抓到同一天，就以自動抓到的為準。</div>
@@ -754,7 +755,8 @@ function obsCard() {
     <details><summary>現在的部位（紙上）</summary><div class="small" style="margin-top:6px">
       幣策略（BTC／ETH，以子策略資金為 1）：S1 ${cpos("S1")}；S2 ${cpos("S2")}；S3 ${cpos("S3")}；S4 ${cpos("S4")}；S5 ${cpos("S5")}<br>
       00631L 回撤出場：${stateName(st.TW50h)}；UDOW：${st.UDOW ? "UDOW" : "半倉 DIA"}；0050 波動調整：${fmt(st.VM * 100)}%；QQQ 拉回買：${st.PB ? "持有 QLD" : "空手"}；TQQQ 趨勢：${stateName(st.TQQQ200)}<br>
-      BTC ${fmt(OBS.btc)} 美元，幣資料到 ${esc(OBS.crypto_last)}；更新 ${esc(OBS.made)}</div></details>
+      BTC ${fmt(OBS.btc)} 美元，幣資料到 ${esc(OBS.crypto_last)}；更新 ${esc(OBS.made)}<br>
+      幣價來源順序：幣安 API → 幣安檔案庫 → OKX → Coinbase。這次：${Object.entries(OBS.crypto_status || {}).map(([k, v]) => `${esc(k.replace("USDT", ""))} ${esc((v.used || []).join("＋") || (v.ok ? "已是最新" : "沒抓到"))}`).join("；")}</div></details>
     <div class="muted small">每天收盤後用公開價格自動算（幣：幣安公開 5 分 K，用跟機器人同一套幣策略；股票、黃金：跟台美金三腳同一份資料）。不下單、不用帳號。訊號用收盤價、隔天起持有，跟回測（隔天開盤換倉）會有一點差。三個組合都用同一套方法算，所以這裡的台美金三腳跟總覽的紙上模擬會略有不同。</div></div>`;
 }
 

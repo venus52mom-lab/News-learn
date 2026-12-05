@@ -182,6 +182,48 @@ def twse_index(_):
     return out
 
 
+def finmind(dataset, data_id, days=400):
+    """FinMind 公開資料（不用帳號；每小時有次數限制，夠用）"""
+    start = (date.today() - timedelta(days=days)).isoformat()
+    j = json.loads(get(f"https://api.finmindtrade.com/api/v4/data?dataset={dataset}&data_id={urllib.parse.quote(data_id)}&start_date={start}"))
+    rows = j.get("data") or []
+    out = {}
+    for r in rows:
+        c = r.get("close", r.get("Close"))
+        if c is None or float(c) <= 0:
+            continue
+        a = r.get("Adj_Close", c)
+        out[r["date"][:10]] = (float(c), float(a or c))
+    if len(out) < 20:
+        raise RuntimeError(f"FinMind 資料太少（{j.get('msg', '')[:40]}）")
+    return out
+
+
+def finmind_tw(code):
+    return finmind("TaiwanStockPrice", code)
+
+
+def finmind_us(sym):
+    return finmind("USStockPrice", sym)
+
+
+def finmind_taiex(_):
+    return finmind("TaiwanStockPrice", "TAIEX")
+
+
+def expected_last(mkt):
+    """依現在時間推估「最新一個收盤日」應該是哪天（不管國定假日；遇到假日只是多試幾個來源）"""
+    if mkt == "TW":
+        n = datetime.now(TW); d = n.date() if n.hour * 60 + n.minute >= 14 * 60 + 30 else n.date() - timedelta(days=1)
+    elif mkt == "US":
+        n = datetime.now(timezone(timedelta(hours=-5))); d = n.date() if n.hour >= 17 else n.date() - timedelta(days=1)
+    else:
+        return None
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
 def load_cache():
     try:
         return json.load(open(CACHE))
@@ -190,39 +232,52 @@ def load_cache():
 
 
 def fetch_all():
+    """每一個商品至少 3 個來源：依序試，第一個成功的為主；如果主來源最新日期比應有的舊，再用下一個來源補最新幾天"""
     cache = load_cache()
     status = {}
     for k, (ysym, ssym, tcode, mkt) in SYMS.items():
-        got, src, errs = None, None, []
         srcs = [("Yahoo", yahoo, ysym), ("Stooq", stooq, ssym), ("證交所", twse, tcode)]
+        if mkt == "TW" and tcode:
+            srcs.append(("FinMind", finmind_tw, tcode))
         if mkt == "US" and ssym:
             srcs.append(("Nasdaq", nasdaq, k))
+            srcs.append(("FinMind", finmind_us, ysym))
         if k == "FX":
             srcs.append(("台灣銀行", bot_fx, k))
             srcs.append(("匯率 API", fx_api, k))
         if k == "TWII":
             srcs.append(("證交所", twse_index, k))
-        for nm, fn, arg in srcs:
-            if not arg:
-                continue
-            try:
-                got = fn(arg); src = nm; break
-            except Exception as e:
-                errs.append(f"{nm}：{str(e)[:80]}")
+            srcs.append(("FinMind", finmind_taiex, k))
+        srcs = [x for x in srcs if x[2]]
         old = cache.get(k, {"d": [], "c": [], "a": []})
         merged = {d: (c, a) for d, c, a in zip(old["d"], old["c"], old["a"])}
-        if got:
-            # 只有收盤價的來源（Stooq、證交所）沒有還原股價：用重疊日期的比例接回
-            if src != "Yahoo" and merged:
+        want = expected_last(mkt)
+        used, errs = [], []
+        for nm, fn, arg in srcs:
+            try:
+                got = fn(arg)
+            except Exception as e:
+                errs.append(f"{nm}：{str(e)[:80]}")
+                continue
+            # 只有收盤價的來源沒有還原股價：用重疊日期的比例接回
+            if nm != "Yahoo" and merged:
                 common = [d for d in got if d in merged]
                 if common:
                     d0 = common[-1]; ratio = merged[d0][1] / merged[d0][0]
                     got = {d: (c, c * ratio) for d, (c, _) in got.items()}
-            merged.update(got)
+            if not used:
+                merged.update(got)                                   # 主來源：全部採用
+            else:
+                merged.update({d: v for d, v in got.items() if d not in merged})   # 備用：只補缺的日子
+            used.append(nm)
+            last = max(merged) if merged else ""
+            if not want or last >= want or len(used) >= 3:
+                break
         ds = sorted(merged)[-1400:]
-        cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}   # 4 位小數：檔案小一半，GitHub 不會越長越大
-        status[k] = {"ok": bool(got), "src": src, "last": ds[-1] if ds else None, "err": errs if not got else [], "mkt": mkt}
-        time.sleep(2)
+        cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}   # 4 位小數：檔案小一半
+        status[k] = {"ok": bool(used), "src": "＋".join(used) if used else None, "srcs": [x[0] for x in srcs], "last": ds[-1] if ds else None,
+                     "err": errs if not used else [], "mkt": mkt}
+        time.sleep(1.5)
     json.dump(cache, open(CACHE, "w"), separators=(",", ":"))
     return cache, status
 
@@ -502,7 +557,7 @@ def data_check(cache, status, k, window=260):
                 x = da + timedelta(days=i)
                 if x.weekday() < 5 and x >= start:
                     maybe.append(x.isoformat())
-    return {"sym": k, "src": st.get("src"), "ok": bool(st.get("ok")), "last": own["d"][-1] if own["d"] else None,
+    return {"sym": k, "src": st.get("src"), "srcs": st.get("srcs") or [], "ok": bool(st.get("ok")), "last": own["d"][-1] if own["d"] else None,
             "peer_last": peer_last, "behind": bool(peer_last and own["d"] and own["d"][-1] < peer_last),
             "miss": miss[-30:], "maybe": maybe, "err": st.get("err") or []}
 
