@@ -156,8 +156,34 @@ function nearInfo(sl) {
 }
 
 // 持股（使用者輸入的股數）→ 市值
+// 交易紀錄（分批買賣）：只存在這台裝置
+const JSYM = { "00631L": { ccy: "TWD", key: "TW50h" }, TQQQ: { ccy: "USD", key: "TQQQ200" }, GLDM: { ccy: "USD", key: "GOLD" }, "0050": { ccy: "TWD", key: "PH" } };
+function journal() { return LS.get("journal", []) || []; }
+function ledger() {
+  const J = journal().map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i);
+  const pos = {}; let cash = 0, dep = 0, real = 0;
+  for (const s of Object.keys(JSYM)) pos[s] = { sh: 0, cost: 0, real: 0, n: 0 };
+  for (const e of J) {
+    if (e.t === "dep") { cash += +e.amt; dep += +e.amt; continue; }
+    if (e.t === "wd") { cash -= +e.amt; dep -= +e.amt; continue; }
+    const P = pos[e.s]; if (!P) continue;
+    const f = JSYM[e.s].ccy === "USD" ? (+e.fx || fx()) : 1;
+    const gross = (+e.sh) * (+e.px) * f, fee = +e.fee || 0;
+    if (e.t === "buy") { cash -= gross + fee; P.sh += +e.sh; P.cost += gross + fee; P.n++; }
+    if (e.t === "sell") {
+      const avg = P.sh > 0 ? P.cost / P.sh : 0, q = Math.min(+e.sh, P.sh);
+      const got = gross - fee; P.real += got - avg * q; real += got - avg * q;
+      P.cost -= avg * q; P.sh -= q; cash += got; P.n++;
+    }
+  }
+  return { pos, cash, dep, real, n: J.length };
+}
 function holdings() {
-  const h = LS.get("hold", null);
+  let h = LS.get("hold", null), L = null;
+  if (journal().length) {
+    L = ledger();
+    h = { tw: L.pos["00631L"].sh, tq: L.pos.TQQQ.sh, gd: L.pos.GLDM.sh, ph: L.pos["0050"].sh, twd: L.cash, usd: 0 };
+  }
   if (!h) return null;
   const f = fx();
   const v = {
@@ -168,11 +194,11 @@ function holdings() {
     cash: (h.twd || 0) + (h.usd || 0) * f,
   };
   v.total = v.TW50h + v.PH + v.TQQQ200 + v.GOLD + v.cash;
-  return { h, v };
+  return { h, v, L };
 }
 function capital() {
   const H = holdings();
-  if (H && H.v.total > 0) return { total: H.v.total, from: "你輸入的持股" };
+  if (H && H.v.total > 0) return { total: H.v.total, from: H.L ? "你的交易紀錄（持股市值＋剩下的現金）" : "你輸入的持股" };
   const c = LS.get("cap", null);
   if (c) return { total: c, from: "你輸入的本金" };
   return { total: 1_000_000, from: "範例 100 萬（到「台美金三腳」頁輸入你的持股，數字會變成你的）" };
@@ -320,10 +346,17 @@ function renderHome() {
   // 1) 新訊號：大橫幅
   for (const s of sig) {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
+    if (H) {                                   // 有持股／交易紀錄：用「目標 − 你現在已有的」算還要買賣多少（分批買過的會扣掉）
+      const tgt = C.total * s.sl.w * s.ch.to, cur = H.v[s.sl.key] || 0, d = tgt - cur;
+      a.amt = Math.abs(d); a.sh = toShares(s.sl, Math.abs(d)); a.rem = { tgt, cur, d };
+      if (Math.abs(d) < Math.max(3000, tgt * 0.02)) a.what = `已經到位，不用再${d > 0 ? "買" : "賣"}`;
+      else a.what = `${d > 0 ? "買進" : "賣出"} ${a.P.sym}`;
+    }
     h += `<div class="banner ${s.acked ? "info" : "bad"} big">
       <div class="t">${s.acked ? "✓ 已處理：" : "🔔 進出場訊號："}${esc(SHORT[s.sl.key])} ${esc(stateName(s.ch.from))} → ${esc(stateName(s.ch.to))}</div>
       <div>${esc(s.ch.date)} 收盤${s.ch.manual ? "（用你手動輸入的價格算的）" : ""}：${esc(whyNow(s.sl))}</div>
       <div class="order" style="margin-top:8px">${esc(a.when)}：${esc(a.what)}</div>
+      ${a.rem ? `<div>目標 <b class="num">${wan(a.rem.tgt)}</b>，你現在有 <b class="num">${wan(a.rem.cur)}</b>（照你的紀錄）→ 還要${a.rem.d >= 0 ? "買" : "賣"}：</div>` : ""}
       <div>金額約 <b class="num">${wan(a.amt)}</b> 台幣${a.sh ? `，約 <b class="num">${fmt(a.sh)}</b> 股（以 ${esc(a.P.sym)} ${fmt(a.P.p, 2)} ${a.P.ccy} 估）` : ""}，帳戶：${esc(s.sl.acct)}。依據：${esc(C.from)}。</div>
       ${s.sl.key === "TW50h" && s.ch.to === 0 && LS.get("ph_on", false) ? `<div>你有開「0050 暫放另一半」：00631L 全部出場時，<b>0050 也一起賣掉</b>。</div>` : ""}
       <div class="row" style="margin-top:10px"><a class="btn sm" href="#tmg">看細節和計算</a>${s.acked ? "" : `<button class="btn sm ghost" data-ack="${esc(s.id)}">我已經下單了</button>`}</div></div>`;
@@ -426,7 +459,7 @@ function renderTmg() {
     <div class="note muted small">平常只有<b>訊號改變</b>才動；比例偏離只在<b>每月第一個交易日</b>檢查，00631L 偏離超過 8%、TQQQ 超過 10%、黃金超過 15% 才調。</div></div>`;
 
   // 我的持股
-  h += `<div class="card" style="margin-top:12px"><h3>我的持股（只存在這台裝置）</h3>
+  h += `<div class="card" style="margin-top:12px"><h3>我的持股（只存在這台裝置）</h3>${journal().length ? `<div class="banner info small">你已經有交易紀錄，持股和現金改用<b>下面的交易紀錄</b>自動算，這裡填的不會用到。</div>` : ""}
     <div class="muted small">填股數就好，市值用最新收盤價和匯率算。填了以後，總覽的下單金額會照你的真實資金算。</div>
     <form id="hold-f" class="grid g3" style="margin-top:8px">
       <label class="f">00631L 股數<input name="tw" type="number" inputmode="decimal" value="${hv.tw ?? ""}"></label>
@@ -440,6 +473,7 @@ function renderTmg() {
     <label class="row small" style="margin-top:6px"><input type="checkbox" id="ph-on" ${LS.get("ph_on", false) ? "checked" : ""}> 00631L 半倉時，另一半先放 0050；00631L 全部出場時 0050 一起賣（你之前選的做法）</label>
     ${H ? `<div class="small" style="margin-top:6px">目前市值：00631L ${wan(H.v.TW50h)}、TQQQ ${wan(H.v.TQQQ200)}、黃金 ${wan(H.v.GOLD)}、0050 ${wan(H.v.PH)}、現金 ${wan(H.v.cash)}，合計 <b>${wan(H.v.total)}</b></div>` : ""}</div>`;
 
+  h += journalCard(sls, C, H);
   h += emergencyCard(C);
   h += dataCard();
 
@@ -454,6 +488,7 @@ function renderTmg() {
   $("#hold-clear").addEventListener("click", () => { LS.set("hold", null); renderTmg(); });
   $("#ph-on").addEventListener("change", e => { LS.set("ph_on", e.target.checked); renderTmg(); });
   bindDataCard(renderTmg);
+  bindJournal();
   lineChart("c-tmg", [{ label: "台美金三腳（紙上）", data: B.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--gold") }], false);
 }
 
@@ -495,6 +530,84 @@ function sleeveCard(sl, C, H) {
     <div style="margin-top:8px">目標部位：<b class="num">${wan(tgt)}</b>${qty ? `（約 ${fmt(qty)} 股 ${esc(P.sym)} @ ${fmt(P.p, 2)} ${P.ccy}）` : ""}</div>
     ${sl.last_change ? `<div class="muted small">上次訊號：${esc(sl.last_change.date)} ${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}</div>` : ""}
     <details><summary>進出場規則</summary>${rules}</details></div>`;
+}
+
+/* ---------------- 交易紀錄（分批進場） ---------------- */
+const TNAME = { buy: "買進", sell: "賣出", dep: "存入資金", wd: "提領資金" };
+function journalCard(sls, C, H) {
+  const J = journal(); const L = H && H.L;
+  const last = LS.get("jlast", { t: "buy", s: "00631L" });
+  let sum = "", prog = "";
+  if (L) {
+    const rows = Object.keys(JSYM).map(sym => {
+      const P = L.pos[sym]; if (!P.n) return "";
+      const f = JSYM[sym].ccy === "USD" ? fx() : 1, p = sym === "GLDM" ? (px("GLDM") || px("GLD") / 5) : px(sym);
+      const mv = P.sh * (p || 0) * f, avg = P.sh > 0 ? P.cost / P.sh : 0, un = mv - P.cost;
+      const avgNat = P.sh > 0 ? avg / f : 0;
+      return `<tr><td><b>${esc(sym)}</b></td><td class="r num">${fmt(P.sh)}</td><td class="r num">${fmt(avgNat, 2)}${JSYM[sym].ccy === "USD" ? " 美元" : ""}</td><td class="r num">${fmt(p, 2)}</td><td class="r num">${wan(mv)}</td>
+        <td class="r num ${un >= 0 ? "pos" : "neg"}">${wan(un)}<br><span class="small">${P.cost > 0 ? spct(un / P.cost) : ""}</span></td><td class="r num ${P.real >= 0 ? "pos" : "neg"}">${P.real ? wan(P.real) : "—"}</td></tr>`;
+    }).join("");
+    const tot = H.v.total, gain = tot - L.dep;
+    const snaps = LS.get("jsnap", {}) || {}; const prevD = Object.keys(snaps).filter(d => d < today()).sort().pop(); const prevSnap = prevD ? [prevD, snaps[prevD]] : null;
+    snaps[today()] = tot; const keep = Object.keys(snaps).sort().slice(-90); LS.set("jsnap", Object.fromEntries(keep.map(k => [k, snaps[k]])));
+    sum = `<div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>標的</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">現價</th><th class="r">市值（台幣）</th><th class="r">未實現損益</th><th class="r">已實現</th></tr>${rows}
+      <tr><td colspan="4">現金（存入 − 買進 ＋ 賣出）</td><td class="r num">${wan(L.cash)}</td><td colspan="2" class="small ${L.cash < 0 ? "neg" : "muted"}">${L.cash < 0 ? "負的：買進的錢比存入的多，請補一筆「存入資金」" : ""}</td></tr></table></div>
+      <div class="grid g4" style="margin-top:8px">
+        <div class="kpi"><div class="l">總資產</div><div class="v num">${wan(tot)}</div></div>
+        <div class="kpi"><div class="l">投入本金（存入 − 提領）</div><div class="v num">${wan(L.dep)}</div></div>
+        <div class="kpi"><div class="l">總損益</div><div class="v num ${gain >= 0 ? "pos" : "neg"}">${wan(gain)}</div><div class="small muted">${L.dep > 0 ? spct(gain / L.dep) : ""}</div></div>
+        <div class="kpi"><div class="l">總資產跟上次比</div><div class="v num">${prevSnap ? `<span class="${tot >= prevSnap[1] ? "pos" : "neg"}">${spct(tot / prevSnap[1] - 1)}</span>` : "—"}</div><div class="small muted">${prevSnap ? `跟 ${esc(prevSnap[0])}（${wan(prevSnap[1])}）比` : "之後每天打開都會記一次"}</div></div></div>`;
+    // 分批進度
+    const oo = orders(sls, C.total, H);
+    prog = `<h3 style="margin-top:14px">分批進度：照現在的訊號，每一腳還差多少</h3><div class="stack">` + oo.map(o => {
+      const P = o.ph ? { p: px("0050"), ccy: "元", sym: "0050" } : priceOf(o.sl);
+      const pct_ = o.tgt > 0 ? Math.min(1, Math.max(0, o.cur / o.tgt)) : (o.cur > 1000 ? 0 : 1);
+      const d = o.tgt - o.cur; const sh = P.p ? Math.abs(d) / (P.p * (P.ccy === "美元" ? fx() : 1)) : null;
+      const done = Math.abs(d) < Math.max(3000, o.tgt * 0.02);
+      const band = o.sl.band || 0.1, inBand = o.tgt > 0 && Math.abs(o.cur / o.tgt - 1) <= band;
+      const msg = o.tgt === 0 && o.cur < 1000 ? "現在不用持有" : done ? "✓ 已到位"
+        : d > 0 ? `還要買 <b>${fmt(sh)}</b> 股（約 ${wan(d)}）${inBand ? `<span class="muted">；差距在 ±${pct(band, 0)} 內，不補也可以</span>` : ""}`
+        : inBand ? `比目標多 ${wan(-d)}，在 ±${pct(band, 0)} 門檻內，<b>不用賣</b>` : `要賣 <b>${fmt(sh)}</b> 股（約 ${wan(-d)}）`;
+      return `<div><div class="row small"><b>${esc(o.ph ? "0050 暫放" : SHORT[o.sl.key])}</b><span class="muted">目標 ${wan(o.tgt)}｜已有 ${wan(o.cur)}</span><span class="sp"></span><span>${msg}</span></div>
+        <div class="meter" style="margin:4px 0 0"><b style="left:0;width:${(pct_ * 100).toFixed(1)}%;background:var(--pos);opacity:.6"></b></div></div>`;
+    }).join("") + `</div><div class="muted small">目標＝總資產 × 權重 × 現在的部位（持有 1、半倉 0.5、空手 0）。分批買：每買一批就記一筆，這裡會自動扣掉已經買的；總覽的訊號橫幅也會只顯示「還要買」的數量。</div>`;
+  }
+  const list = J.map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 60).map(e => `<tr><td class="num">${esc(e.d)}</td><td>${esc(TNAME[e.t])}</td><td>${esc(e.s || "")}</td>
+    <td class="r num">${e.t === "dep" || e.t === "wd" ? wan(+e.amt) : `${fmt(+e.sh)} 股 @ ${fmt(+e.px, 2)}${JSYM[e.s] && JSYM[e.s].ccy === "USD" ? ` 美元（匯率 ${fmt(+e.fx, 2)}）` : ""}`}</td><td><a href="#" data-jdel="${e.i}">刪除</a></td></tr>`).join("");
+  return `<div class="card" style="margin-top:12px" id="journal-card"><h3>交易紀錄（分批買賣都記在這裡）</h3>
+    <div class="muted small">每次存錢、買進、賣出都記一筆，網頁會算出你現在的股數、平均成本、損益、剩下的現金，下單數量也改用你的真實部位算。只存在這台裝置；換手機前先按「備份」。</div>
+    <form id="j-f" class="grid g4" style="margin-top:8px">
+      <label class="f">日期<input name="d" type="date" value="${today()}"></label>
+      <label class="f">類型<select name="t">${Object.entries(TNAME).map(([k, v]) => `<option value="${k}" ${last.t === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="f">標的<select name="s">${Object.keys(JSYM).map(k => `<option ${last.s === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+      <label class="f">成交價（美股填美元）<input name="px" type="number" step="0.0001" inputmode="decimal"></label>
+      <label class="f">股數<input name="sh" type="number" step="0.0001" inputmode="decimal"></label>
+      <label class="f">手續費＋稅（台幣，可空白）<input name="fee" type="number" inputmode="decimal"></label>
+      <label class="f">匯率（美股用，預設今天）<input name="fx" type="number" step="0.001" value="${fmt(fx(), 2).replace(/,/g, "")}"></label>
+      <label class="f">金額（存入／提領資金用）<input name="amt" type="number" inputmode="decimal"></label>
+      <div class="row"><button type="submit">記一筆</button></div></form>
+    <div class="muted small">第一次用：先記一筆「存入資金」（例如 5,000,000），再把你已經買的每一批記成「買進」。</div>
+    ${sum}${prog}
+    ${J.length ? `<details style="margin-top:10px"><summary>全部紀錄（${J.length} 筆）</summary><div class="tw"><table class="tbl small">${list}</table></div></details>` : ""}
+    <details style="margin-top:6px"><summary>備份／還原</summary><div class="small muted">按「複製備份」把紀錄存到記事本；換裝置時貼回來按「還原」。</div>
+      <textarea id="j-bk" rows="3" style="width:100%;font-size:12px;margin-top:6px">${esc(JSON.stringify(J))}</textarea>
+      <div class="row" style="margin-top:4px"><button type="button" class="btn sm" id="j-copy">複製備份</button><button type="button" class="btn sm ghost" id="j-restore">還原</button><span id="j-msg" class="small muted"></span></div></details></div>`;
+}
+function bindJournal() {
+  const f = $("#j-f"); if (!f) return;
+  const sync = () => { const t = f.t.value; const trade = t === "buy" || t === "sell"; [f.s, f.px, f.sh, f.fee, f.fx].forEach(x => x.closest("label").hidden = !trade); f.amt.closest("label").hidden = trade; f.fx.closest("label").hidden = !trade || !(JSYM[f.s.value] && JSYM[f.s.value].ccy === "USD");
+    if (trade && !f.px.value) { const p = f.s.value === "GLDM" ? (px("GLDM") || "") : px(f.s.value); f.px.placeholder = p ? `今天收盤 ${fmt(p, 2)}` : ""; } };
+  f.t.addEventListener("change", sync); f.s.addEventListener("change", sync); sync();
+  f.addEventListener("submit", e => {
+    e.preventDefault(); const t = f.t.value, x = { d: f.d.value || today(), t };
+    if (t === "buy" || t === "sell") { x.s = f.s.value; x.px = +f.px.value; x.sh = +f.sh.value; x.fee = +f.fee.value || 0; if (JSYM[x.s].ccy === "USD") x.fx = +f.fx.value || fx(); if (!(x.px > 0 && x.sh > 0)) return; }
+    else { x.amt = +f.amt.value; if (!(x.amt > 0)) return; }
+    const J = journal(); J.push(x); LS.set("journal", J); LS.set("jlast", { t, s: f.s.value }); renderTmg();
+    setTimeout(() => { const c = document.getElementById("journal-card"); if (c) c.scrollIntoView(); }, 30);
+  });
+  document.querySelectorAll("[data-jdel]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); const J = journal(); J.splice(+a.dataset.jdel, 1); LS.set("journal", J); renderTmg(); }));
+  $("#j-copy").addEventListener("click", async () => { const v = $("#j-bk").value; try { await navigator.clipboard.writeText(v); $("#j-msg").textContent = "已複製"; } catch (e) { $("#j-bk").select(); $("#j-msg").textContent = "請手動複製上面的文字"; } });
+  $("#j-restore").addEventListener("click", () => { try { const J = JSON.parse($("#j-bk").value); if (!Array.isArray(J)) throw 0; LS.set("journal", J); renderTmg(); } catch (e) { $("#j-msg").textContent = "格式不對，還原失敗"; } });
 }
 
 /* ---------------- 緊急備案：TQQQ／00631L 下市或停止交易 ---------------- */
