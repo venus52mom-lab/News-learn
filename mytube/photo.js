@@ -242,6 +242,13 @@ $('#phSlides').onclick = e => {
   if (a === 'down' && i < p.slides.length - 1) [p.slides[i + 1], p.slides[i]] = [p.slides[i], p.slides[i + 1]];
   if (a === 'rm') { if (!s.lib) DB.del('blobs', photoKey(p.id, s.id)); dropImg(s.id); p.slides.splice(i, 1); }
   if (a === 'txt') return textSheet(i);
+  // 只改秒數：只更新這一行（照片很多時不用整個清單重畫，按起來才不會卡）
+  if (a === 'dm' || a === 'dp') {
+    const lb = row.querySelector('.ph-step b'); if (lb) lb.textContent = s.d.toFixed(1) + '秒';
+    if (s.kind === 'video') { const tb = row.querySelector('[data-a=trim]'); if (tb) tb.textContent = `✂️ ${fmtS(s.in)}–${fmtS(s.out)}`; }
+    $('#phCount').textContent = `${clipCount(p)} · 共 ${fmtS(totalDur(p))}`;
+    saveProj(); updTime(); return;
+  }
   saveProj(); renderSlides(); updTime(); drawAt(Math.min(PH.t, totalDur(p)));
 };
 $('#phAdd').onclick = () => $('#phFile').click();
@@ -254,11 +261,21 @@ async function importPhotos(files) {
   const p = PH.p, n = files.length, t0 = Date.now();
   let ok = 0, fail = 0, done = 0, stop = false, quota = false, next = 0, flushed = 0;
   const res = new Array(n);
+  try { await navigator.storage?.persist?.(); } catch {}   // 請 iPhone 不要自動清掉這些照片
+  let roomMsg = '';
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.quota) {
+      const free = est.quota - (est.usage || 0), need = n * 330e3;
+      if (free < need) roomMsg = `⚠️ 手機給 myTube 的空間大約只夠再放 ${Math.max(0, Math.floor(free / 330e3))} 張，放不下時會自動停下來。`;
+    }
+  } catch {}
   let wake = null; try { wake = await navigator.wakeLock?.request('screen'); } catch {}
   openSheet(`<h4>📥 加入照片中…</h4>
     <p style="text-align:center;font-size:22px;font-weight:800;margin:6px 0" id="phImpN">0 / ${n}</p>
     <div class="ph-imp-bar"><div id="phImpBar"></div></div>
     <p class="hint" style="text-align:center;margin:6px 20px" id="phImpEta">準備中…</p>
+    ${roomMsg ? `<p class="hint" style="padding:0 20px;color:#e5243b">${roomMsg}</p>` : ''}
     <p class="hint" style="padding:0 20px">照片很多時要等幾分鐘，<b>請留在這個畫面、不要鎖螢幕</b>（已經加入的照片會一直保存）。</p>
     <button class="sheet-item btnlike" data-a="stop" data-keep>⏹ 停止（保留已經加入的）</button>`, a => { if (a === 'stop') { stop = true; const b = $('#sheet [data-a=stop]'); if (b) b.textContent = '停止中…'; } });
   const ui = () => {
@@ -352,12 +369,12 @@ function trimSheet(i) {
 }
 async function shrinkPhoto(file) {
   const bmp = await createImageBitmap(file);
-  const MAX = 1920, k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
+  const MAX = 1600, k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));   // 影片最大 1280，1600 夠清楚又省空間（2000 張也放得下）
   const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(bmp, 0, 0, w, h);
   bmp.close?.();
-  const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('轉換失敗')), 'image/jpeg', 0.9));
+  const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('轉換失敗')), 'image/jpeg', 0.86));
   const tk = 160 / Math.max(w, h), t = document.createElement('canvas');
   t.width = Math.round(w * tk); t.height = Math.round(h * tk);
   t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
@@ -669,6 +686,26 @@ $('#phSeek').oninput = e => { PH.seeking = true; const was = !!PH.play; stopPrev
 $('#phSeek').onchange = () => { PH.seeking = false; if (PH.resume) { PH.resume = false; startPreview(); } };
 
 /* ---------------- 匯出 ---------------- */
+// 作品太長時分集匯出：iPhone 一次放不下幾十分鐘的影片或幾百頁的 PPT
+const PART_SEC = 15 * 60, PART_PAGES = 300;
+function splitParts(p, fmt) {
+  const tot = totalDur(p), n = p.slides.length;
+  const N = fmt === 'pptx' ? Math.ceil(n / PART_PAGES) : Math.ceil(tot / PART_SEC);
+  if (N <= 1) return [p.slides];
+  const parts = []; let cur = [], d = 0, c = 0;
+  const per = fmt === 'pptx' ? Math.ceil(n / N) : tot / N;
+  for (const s of p.slides) {
+    if (cur.length && parts.length < N - 1 && (fmt === 'pptx' ? c >= per : d + s.d / 2 > per)) { parts.push(cur); cur = []; d = 0; c = 0; }
+    cur.push(s); d += s.d; c++;
+  }
+  if (cur.length) parts.push(cur);
+  return parts;
+}
+function partsNote(p, fmt) {
+  const parts = splitParts(p, fmt); if (parts.length < 2) return '';
+  const each = fmt === 'pptx' ? `每集約 ${Math.ceil(p.slides.length / parts.length)} 頁` : `每集約 ${Math.round(totalDur(p) / parts.length / 60)} 分鐘`;
+  return `📚 這個作品${fmt === 'pptx' ? `有 ${p.slides.length} 頁` : `長 ${Math.round(totalDur(p) / 60)} 分鐘`}，iPhone 一次做不完，會<b>自動分成 ${parts.length} 集</b>（${each}），一集做好、存好再做下一集。`;
+}
 $('#phExport').onclick = () => {
   const p = PH.p; if (!p) return;
   if (!p.slides.length) return toast('先加入照片');
@@ -678,6 +715,7 @@ $('#phExport').onclick = () => {
     ${p.lastOut ? `<button class="sheet-item" data-a="last">📁 再存一次上次做好的「${esc(p.lastOut.name)}」（不用重做）</button>` : ''}
     <p class="hint" style="padding:0 20px;margin:0"><b>① 格式</b></p>
     <div style="padding:0 18px${kindOf(p) === 'mix' ? ';display:none' : ''}"><div class="seg small" id="phFmt"><button data-v="mp4" class="${fmt === 'mp4' ? 'active' : ''}">🎬 MP4 影片</button><button data-v="pptx" class="${fmt === 'pptx' ? 'active' : ''}">📊 PPT 簡報</button></div></div>
+    <p class="hint" style="padding:4px 20px 0;margin:0" id="phPartsNote">${partsNote(p, fmt)}</p>
     <p class="hint" style="padding:6px 20px 0;margin:0"><b>② 檔名</b>（點一下就能改）</p>
     <div class="sheet-input"><input id="phOutName" value="${esc(p.name)}"><span class="st-ext" id="phOutExt">.${fmt}</span></div>
     <p class="hint" style="padding:6px 20px 0;margin:0"><b>③ 存到哪裡</b></p>
@@ -701,44 +739,58 @@ $('#phExport').onclick = () => {
   $('#phFmt').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
     fmt = b.dataset.v; $$('#phFmt button').forEach(x => x.classList.toggle('active', x === b));
-    $('#phOutExt').textContent = '.' + fmt; $('#phToAppRow').hidden = fmt === 'pptx';
+    $('#phOutExt').textContent = '.' + fmt; $('#phToAppRow').hidden = fmt === 'pptx'; if ($('#phPartsNote')) $('#phPartsNote').innerHTML = partsNote(p, fmt);
   };
 };
 async function runExport(o) {
   const p = PH.p;
   PH.busy = true;
-  const sh = openSheet(`<h4>📤 匯出中，請不要離開這個畫面</h4><p class="hint" style="padding:0 20px" id="phProg">準備中…</p><div class="ph-bar"><i id="phBar"></i></div>`);
-  $('#sheetBackdrop').onclick = null;
+  const parts = splitParts(p, o.fmt), N = parts.length;
+  let wake = null; try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  const progSheet = k => {
+    openSheet(`<h4>📤 匯出中${N > 1 ? `：第 ${k + 1} / ${N} 集` : ''}，請不要離開這個畫面</h4><p class="hint" style="padding:0 20px" id="phProg">準備中…</p><div class="ph-bar"><i id="phBar"></i></div>`);
+    $('#sheetBackdrop').onclick = null;
+  };
   const prog = (t, f) => { const el = $('#phProg'); if (el) el.textContent = t; if (f != null && $('#phBar')) $('#phBar').style.width = Math.round(f * 100) + '%'; };
+  const closeSheet = () => { $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true; };
   try {
-    let blob, ext = o.fmt, note = '';
-    if (o.fmt === 'pptx') blob = await exportPPT(p, prog);
-    else ({ blob, ext, note } = await exportVideo(p, prog));
-    const fname = `${safeName(o.name)}.${ext}`;
-    let msg = '';
-    if (o.toApp) {
-      prog('存到 myTube…');
-      await addMedia(blob, { type: 'video', title: o.name, source: 'photo', filename: fname });
-      msg = `✅ 已存成「${o.name}」，在「影片」裡`;
+    for (let k = 0; k < N; k++) {
+      progSheet(k);
+      const sub = N > 1 ? { ...p, slides: parts[k] } : p;
+      let blob, ext = o.fmt, note = '';
+      if (o.fmt === 'pptx') blob = await exportPPT(sub, prog);
+      else ({ blob, ext, note } = await exportVideo(sub, prog));
+      const label = N > 1 ? `${o.name} 第${k + 1}集` : o.name;
+      const fname = `${safeName(N > 1 ? `${o.name}_第${k + 1}集` : o.name)}.${ext}`;
+      let msg = '';
+      if (o.toApp) {
+        prog('存到 myTube…');
+        await addMedia(blob, { type: 'video', title: label, source: 'photo', filename: fname });
+        msg = `✅ 已存成「${label}」，在「影片」裡`;
+      }
+      if (N === 1) { try { await DB.put('blobs', new File([blob], fname, { type: blob.type }), outKey(p.id)); p.lastOut = { name: fname, size: blob.size, at: Date.now() }; saveProj(true); } catch (e) { console.warn(e); } }
+      closeSheet();
+      if (msg || note) toast([msg, note].filter(Boolean).join('　'), 4500);
+      // 存到「檔案」App 一定要你按一下；分集時存好這一集才做下一集
+      if (o.toFiles) await new Promise(res => phFilesSheet(new File([blob], fname, { type: blob.type }), true, res, N > 1 ? { k, N } : null));
+      blob = null;
     }
-    try { await DB.put('blobs', new File([blob], fname, { type: blob.type }), outKey(p.id)); p.lastOut = { name: fname, size: blob.size, at: Date.now() }; saveProj(true); } catch (e) { console.warn(e); }
-    sh.close();
-    if (msg || note) toast([msg, note].filter(Boolean).join('　'), 4500);
-    if (o.toFiles) phFilesSheet(new File([blob], fname, { type: blob.type }), true);
+    if (N > 1) toast(`🎉 ${N} 集都做好了！`, 4000);
   } catch (e) {
-    console.error(e); sh.close();
+    console.error(e); closeSheet();
     openSheet(`<h4>匯出失敗</h4><p class="hint" style="padding:0 20px">${esc(e.message || String(e))}</p><button class="sheet-item" data-a="ok">關閉</button>`);
-  } finally { PH.busy = false; }
+  } finally { PH.busy = false; try { await wake?.release(); } catch {} }
 }
-function phFilesSheet(file, fresh) {
+function phFilesSheet(file, fresh, onDone, part) {
   const ext = file.name.split('.').pop(), base = file.name.slice(0, -(ext.length + 1));
-  openSheet(`<h4>${fresh ? '✅ 做好了！最後一步：存到手機' : '📁 存到手機「檔案」App'}</h4>
+  openSheet(`<h4>${part ? `✅ 第 ${part.k + 1} / ${part.N} 集做好了！存到手機` : fresh ? '✅ 做好了！最後一步：存到手機' : '📁 存到手機「檔案」App'}</h4>
     <p class="hint" style="padding:0 20px;margin:0"><b>檔名</b>（存之前還可以再改）</p>
     <div class="sheet-input"><input id="phFileName" value="${esc(base)}"><span class="st-ext">.${esc(ext)}</span></div>
     <button class="sheet-item ph-big" data-a="go" data-keep>📁 按這裡選資料夾並儲存</button>
     <p class="hint" style="padding:0 20px">${isIOS() ? '會跳出 iPhone 的分享選單 → 往下滑選「<b>儲存到檔案</b>」→ 選資料夾 → 按右上角「<b>儲存</b>」。<br>（iPhone 規定一定要你自己按一下才能存，所以多這一步。）' : '按上面的按鈕，選擇要存放的資料夾。'}<br>檔案大小：${(file.size / 1048576).toFixed(1)}MB</p>
     <p class="hint" id="phSaveState" style="padding:0 20px;font-weight:700"></p>
-    <button class="sheet-item" data-a="done">${fresh ? '先不要存（之後可以在「匯出」再存一次）' : '關閉'}</button>`, a => {
+    <button class="sheet-item${part ? ' ph-big' : ''}" data-a="done">${part ? (part.k + 1 < part.N ? `➡️ 存好了，繼續做第 ${part.k + 2} 集` : '✅ 存好了，完成') : fresh ? '先不要存（之後可以在「匯出」再存一次）' : '關閉'}</button>`, a => {
+    if (a === 'done' || a === 'no') { onDone?.(); return; }
     if (a !== 'go') return;
     const nm = safeName($('#phFileName').value.trim().replace(new RegExp('\\.' + ext + '$', 'i'), '') || base) + '.' + ext;
     const f = nm === file.name ? file : new File([file], nm, { type: file.type });
@@ -748,10 +800,11 @@ function phFilesSheet(file, fresh) {
       else if (r === 'shared') st('✅ 已交給 iPhone。如果你有選「儲存到檔案」並按「儲存」，檔案就在你選的資料夾裡。');
       else if (r === 'saved') st('✅ 已儲存');
       else if (r === 'download') st('已開始下載。');
-      else if (r === 'error') saveFailSheet(f, go);
+      else if (r === 'error') saveFailSheet(f, go, part ? () => phFilesSheet(file, fresh, onDone, part) : null);
     });
     go();
   });
+  if (part) $('#sheetBackdrop').onclick = null;   // 分集時一定要按按鈕，才不會卡住
   const inp = $('#phFileName'); inp.onfocus = () => inp.select();
 }
 

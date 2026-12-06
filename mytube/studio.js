@@ -316,7 +316,7 @@ async function saveToFiles(file) {
   anchorDownload(file); return 'download';
 }
 // 存檔失敗時：說清楚原因，給「再試一次」和其他方法
-function saveFailSheet(file, retry) {
+function saveFailSheet(file, retry, onClose) {
   openSheet(`<h4>⚠️ 沒有成功叫出「儲存到檔案」</h4>
     <p class="hint" style="padding:0 20px">原因：${esc(saveToFiles.err || '不明')}<br>檔案：${esc(file.name)}（${(file.size / 1048576).toFixed(1)}MB）<br><br>可以按「再試一次」。還是不行的話，按「用 Safari 下載」：iPhone 會問要不要下載，下載好的檔案在「檔案」App ›「下載項目」。</p>
     <button class="sheet-item" data-a="re" data-keep>🔁 再試一次</button>
@@ -324,6 +324,7 @@ function saveFailSheet(file, retry) {
     <button class="sheet-item" data-a="no">關閉</button>`, a => {
     if (a === 're') retry();
     if (a === 'dl') anchorDownload(file);
+    if (a === 'dl' || a === 'no') onClose?.();
   });
 }
 function filesSheet(file) {
