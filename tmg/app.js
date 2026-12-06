@@ -333,6 +333,11 @@ function renderHome() {
     h += `<div class="banner warn"><b>⚠ 資料有缺</b>：${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}${st.runAge > 30 ? `${st.list.length ? "；" : ""}自動更新已經 ${fmt(st.runAge)} 小時沒跑了` : ""}。
       訊號可能不準。請到元大 App 查收盤價，到「台美金三腳」頁最下面的「手動補資料」填上，網頁會幫你重算。</div>`;
   }
+  // 2b) 偵測到分割
+  for (const k of ["00631L", "0050"]) {
+    const sp = ((LIVE.status[k] || {}).splits || []).filter(x => daysBetween(x.date, today()) <= 14);
+    for (const x of sp) h += `<div class="banner info">✂️ <b>${esc(k)} 在 ${esc(x.date)} 分割（約 1 拆 ${fmt(x.ratio, 1)}）</b>：網頁已經自動把以前的價格調成新基準，訊號不受影響。你手上的股數會變多、價格變低，總金額不變；之後下單照網頁的新股數。</div>`;
+  }
   // 3) 接近觸發
   const near = sls.map(s => ({ s, t: nearInfo(s) })).filter(x => x.t);
   for (const x of near) h += `<div class="banner warn">⏳ <b>接近訊號</b>：${esc(x.t)}。今天收盤後再來看。</div>`;
@@ -435,6 +440,7 @@ function renderTmg() {
     <label class="row small" style="margin-top:6px"><input type="checkbox" id="ph-on" ${LS.get("ph_on", false) ? "checked" : ""}> 00631L 半倉時，另一半先放 0050；00631L 全部出場時 0050 一起賣（你之前選的做法）</label>
     ${H ? `<div class="small" style="margin-top:6px">目前市值：00631L ${wan(H.v.TW50h)}、TQQQ ${wan(H.v.TQQQ200)}、黃金 ${wan(H.v.GOLD)}、0050 ${wan(H.v.PH)}、現金 ${wan(H.v.cash)}，合計 <b>${wan(H.v.total)}</b></div>` : ""}</div>`;
 
+  h += emergencyCard(C);
   h += dataCard();
 
   // 圖和歷史
@@ -460,11 +466,15 @@ function sleeveCard(sl, C, H) {
       <li><b>進場</b>：空手時，00631L 收盤<b>站上 20 日均線</b> → 隔天開盤買 35% 的錢。</li>
       <li><b>減半</b>：收盤比<b>最近 60 天最高收盤低超過 15%</b>，但還在 20 日線上 → 只留一半。</li>
       <li><b>出場</b>：收盤比 60 日高低超過 15%，<b>而且</b>跌破 20 日線 → 隔天開盤全賣。</li>
-      <li>只是跌破 20 日線、沒有離高點 −15% → <b>不賣</b>。</li></ul>`;
+      <li>只是跌破 20 日線、沒有離高點 −15% → <b>不賣</b>。</li>
+      <li><b>分割不影響訊號</b>：網頁用的是「還原價」（分割、配息都已經調整過，像 1 拆 22 之後，以前的價格也會一起除以 22），所以 20 日線、60 日高點都是同一個基準。萬一某個資料來源沒有調整，網頁會拿加權指數比對：00631L 某天跟加權指數×2 差超過 40%（漲跌停只有 ±20%，不可能），就判定是分割，自動把以前的價格調成新的基準，並在總覽提醒你。</li>
+      <li>分割後你手上的股數會變多、價格變低，<b>總金額不變</b>。下單股數照網頁用最新價格算的就對了；手動補資料時，填 App 上看到的（分割後的）收盤價。</li>
+      <li>為什麼不直接看加權指數？回測比過：用 00631L 還原價年化 20.9%、最大回撤 28.5%；改用加權指數 2 倍走勢 19.7%、28.9%。00631L 追的是台灣 50，跟加權指數不完全一樣，所以訊號還是看 00631L 還原價最準，加權指數當參考。</li></ul>`;
     const lo = Math.min(lv.c, lv.ma20, lv.stop) * 0.97, hi = Math.max(lv.c, lv.ma20, lv.hi60) * 1.01;
     const X = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + "%";
     meter = `<div class="meter"><b style="left:0;width:${X(lv.stop)};background:var(--neg)"></b><i style="left:${X(lv.ma20)};background:var(--us)" title="20 日線"></i><i style="left:${X(lv.stop)};background:var(--neg)" title="−15%"></i><i style="left:${X(lv.c)};background:var(--fg)" title="收盤"></i></div>
-      <div class="small muted">黑＝收盤 ${fmt(lv.c, 2)}　藍＝20 日線 ${fmt(lv.ma20, 2)}　紅＝高點 −15% ${fmt(lv.stop, 2)}（60 日高 ${fmt(lv.hi60, 2)}）</div>`;
+      <div class="small muted">黑＝收盤 ${fmt(lv.c, 2)}　藍＝20 日線 ${fmt(lv.ma20, 2)}　紅＝高點 −15% ${fmt(lv.stop, 2)}（60 日高 ${fmt(lv.hi60, 2)}）</div>
+      ${sl.lv.twii ? `<div class="small" style="margin-top:4px">用<b>加權指數</b>看（參考）：加權指數 ${esc(sl.lv.twii.date.slice(5))} 收 <b class="num">${fmt(sl.lv.twii.c)}</b> 點。${sl.stateNow === 0.5 ? `明天收盤約低於 <b class="num">${fmt(sl.lv.twii.ma20)}</b> 點 → 00631L 會跌破 20 日線（＝全部出場）` : sl.stateNow >= 1 ? `明天收盤約低於 <b class="num">${fmt(sl.lv.twii.stop)}</b> 點 → 00631L 離高點 −15%（再跌破 20 日線約 ${fmt(sl.lv.twii.ma20)} 點就出場，沒跌破就減半）` : `明天收盤約高於 <b class="num">${fmt(sl.lv.twii.ma20)}</b> 點 → 00631L 會站上 20 日線（＝進場）`}。<span class="muted">00631L 每天約是台灣 50 的 2 倍漲跌，加權指數只是近似，最後以網頁算的 00631L 為準。</span></div>` : ""}`;
   } else if (sl.key === "TQQQ200") {
     rules = `<ul class="rules">
       <li><b>看 QQQ，不看 TQQQ</b>：QQQ 收盤<b>站上 200 日均線</b> → 隔天美股開盤買 TQQQ（25% 的錢）。</li>
@@ -485,6 +495,45 @@ function sleeveCard(sl, C, H) {
     <div style="margin-top:8px">目標部位：<b class="num">${wan(tgt)}</b>${qty ? `（約 ${fmt(qty)} 股 ${esc(P.sym)} @ ${fmt(P.p, 2)} ${P.ccy}）` : ""}</div>
     ${sl.last_change ? `<div class="muted small">上次訊號：${esc(sl.last_change.date)} ${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}</div>` : ""}
     <details><summary>進出場規則</summary>${rules}</details></div>`;
+}
+
+/* ---------------- 緊急備案：TQQQ／00631L 下市或停止交易 ---------------- */
+function emergencyCard(C) {
+  const cap = C.total, fxr = fx();
+  const twii = px("TWII"), qqq = px("QQQ");
+  const tw = B.sleeves.find(x => x.key === "TW50h"), tq = B.sleeves.find(x => x.key === "TQQQ200");
+  const twExp = cap * 0.35 * 2;           // 00631L 那腳「全倉」時要的台股曝險（台幣）；半倉就減半
+  const tqExp = cap * 0.25 * 3;           // TQQQ 那腳「持有」時要的那斯達克曝險（台幣）
+  const ndx = qqq ? qqq * 41 : null;                                          // 那斯達克 100 指數 ≈ QQQ × 41（約略，下單前看 App 上的實際點數）
+  const mtx = twii ? twExp / (twii * 50) : null, tmf = twii ? twExp / (twii * 10) : null;
+  const mnq = ndx ? tqExp / (ndx * 2 * fxr) : null;
+  return `<div class="card" style="margin-top:12px"><h3>🚨 緊急備案：TQQQ 或 00631L 下市、停止交易時怎麼辦</h3>
+  <div class="small">機率很低，但先把做法寫好。原則：<b>訊號規則完全不變</b>，只是把「用什麼商品做到一樣的曝險」換掉。</div>
+  <details open><summary>先了解：會怎麼發生</summary><ul class="rules small">
+    <li><b>美股單日暴跌</b>：美股有熔斷，S&amp;P 500 跌 20% 就整天停止交易，所以 QQQ 一天跌超過 33%、讓 TQQQ 直接歸零的機會非常小。比較可能的是：連續大跌讓 TQQQ 淨值剩很少，發行商（ProShares）宣布<b>清算下市</b>。</li>
+    <li><b>00631L</b>：台股單日漲跌停 10%（00631L 約 20%），不會一天歸零。可能的情況是規模太小或淨值太低，元大投信公告<b>終止上市</b>。</li>
+    <li>ETF 下市時，錢<b>不會不見</b>：會照最後的淨值退還現金（通常公告後還有幾週可以在市場上賣）。損失的是「在低點被迫出場」，以及沒有曝險的那段時間錯過反彈。</li>
+    <li>網頁沒辦法自動偵測下市公告。看到新聞、App 公告、或某天突然不能交易，就照下面做。</li></ul></details>
+  <details open><summary>TQQQ 不能用時（美股那腳 25%）</summary><ol class="rules small">
+    <li><b>先賣掉／領回 TQQQ 的錢</b>（或等清算退款），錢留在美元。</li>
+    <li><b>訊號照舊看 QQQ 200 日線</b>。空手時就放美元現金，不用做任何事。</li>
+    <li><b>要持有時，三選一</b>（目標：這腳 25% 的錢，做到約 3 倍＝資金 75% 的那斯達克曝險，約 <b>${wan(tqExp)}</b> 台幣；用的資金：${esc(C.from)}；現在訊號：${tq ? stateName(tq.state) : "—"}）：
+      <ul>
+        <li><b>A. 換成 QLD（那斯達克 2 倍，最簡單）</b>：同樣在複委託買。2 倍不夠，所以要放這腳 1.5 倍的錢（37.5% 的資金），多出來的 12.5% 從黃金或現金挪。約 ${wan(cap * 0.375)}。</li>
+        <li><b>B. 微型那斯達克期貨 MNQ（最接近 3 倍、最省錢）</b>：要開元大期貨的國外期貨帳戶。一口 ＝ 那斯達克 100 指數 × 2 美元，現在一口約 ${ndx ? `${wan(ndx * 2 * fxr)}` : "—"} 台幣。要的口數 ≈ ${wan(tqExp)} ÷ 一口價值 ≈ <b>${mnq ? fmt(mnq, 1) : "—"} 口</b>（取整數）。${mnq != null && mnq < 0.8 ? "<b>你的資金不夠一口</b>，一口會變成太大的曝險，請用 A。" : ""}帳戶裡放這腳全部 25% 的錢當保證金，用不到的就是現金，不要另外借錢。季月合約（3、6、9、12 月）到期前一週換到下一季。</li>
+        <li><b>C. 其他 3 倍那斯達克 ETF</b>：如果複委託還有別家發行的同類商品可以買，就直接換，規則不變。</li></ul></li>
+    <li>出場訊號（QQQ 跌破 200 日線）出現時：A 就賣 QLD；B 就把期貨平倉，錢留在帳戶。</li></ol></details>
+  <details open><summary>00631L 不能用時（台股那腳 35%）</summary><ol class="rules small">
+    <li><b>先賣掉／領回 00631L 的錢</b>，錢留在台幣。</li>
+    <li><b>訊號改看加權指數的 2 倍走勢</b>（上面卡片「用加權指數看」那一行的點數）：回測過，用加權指數 2 倍走勢當訊號，年化 19.7%、最大回撤 28.9%，跟原版差不多。</li>
+    <li><b>要持有時，三選一</b>（目標：這腳 35% 的錢，全倉時做到約 2 倍＝資金 70% 的台股曝險，約 <b>${wan(twExp)}</b> 台幣，半倉就一半；現在訊號：${tw ? stateName(tw.state) : "—"}）：
+      <ul>
+        <li><b>A. 換成其他台股 2 倍 ETF（最簡單）</b>：例如 00663L（國泰臺灣加權正2）、00675L（富邦臺灣加權正2），在同一個證券帳戶買，金額跟原本 00631L 一樣。下單前在 App 確認還在交易、成交量夠。</li>
+        <li><b>B. 小型台指期 MTX 或微型台指期 TMF</b>：要開元大期貨帳戶。小台一口 ＝ 加權指數 × 50 元（現在約 ${twii ? wan(twii * 50) : "—"}），要 ≈ <b>${mtx ? fmt(mtx, 1) : "—"} 口</b>；微台一口 ＝ 加權指數 × 10 元，要 ≈ <b>${tmf ? fmt(tmf, 0) : "—"} 口</b>（微台可以調得比較準）。${mtx != null && mtx < 1 ? "資金不到一口小台，用微台。" : ""}帳戶放這腳全部 35% 的錢當保證金，不要另外借錢。每個月第三個星期三結算，前幾天換到下個月。期貨拿不到配息，每年大約少 2～3%，是正常的。</li>
+        <li><b>C. 0050 加倍買</b>：不建議。要放 70% 的資金才有一樣的曝險，會吃掉黃金和美股那兩腳的錢。</li></ul></li>
+    <li>半倉、全倉、出場都照原本規則，只是改用新商品的數量（半倉＝上面口數的一半）。</li></ol></details>
+  <details><summary>黃金 GLDM 不能用時</summary><ul class="rules small"><li>直接換 GLD 或 IAU（都是實體黃金 ETF，複委託可以買），金額一樣，規則不變。</li></ul></details>
+  <div class="muted small">期貨有槓桿，<b>只放原本那一腳的錢、不要多下口數</b>，跟 ETF 的風險就一樣。口數是用今天收盤價估的，下單前用 App 上的即時點數再算一次。第一次用期貨前，先跟元大營業員確認保證金和換月方式。</div></div>`;
 }
 
 /* ---------------- 提領 ---------------- */

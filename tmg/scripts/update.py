@@ -335,8 +335,36 @@ def fetch_all():
         status[k] = {"ok": bool(used), "src": "＋".join(used) if used else None, "srcs": [x[0] for x in srcs], "last": ds[-1] if ds else None,
                      "err": errs if not used else [], "mkt": mkt}
         time.sleep(1.5)
+    for k, lev in (("00631L", 2), ("0050", 1)):
+        try:
+            sp = split_guard(cache, k, lev)
+            if sp:
+                status[k]["splits"] = sp
+        except Exception as e:
+            print("split_guard", k, e, file=sys.stderr)
     json.dump(cache, open(CACHE, "w"), separators=(",", ":"))
     return cache, status
+
+
+def split_guard(cache, k, lev):
+    """分割保護：00631L、0050 某天漲跌跟加權指數（×槓桿）差太多（例如 1 拆 22 會變成 −95%），就當作分割，把之前的價格等比例調整。
+    台股 ETF 單日漲跌最多 ±10%（00631L ±20%），所以差超過 40% 一定是分割或資料錯誤。"""
+    s, ix = cache.get(k), cache.get("TWII")
+    if not s or not ix or len(s["d"]) < 2:
+        return []
+    tw = dict(zip(ix["d"], ix["c"]))
+    d, c, a = s["d"], s["c"][:], s["a"][:]
+    found = []
+    for i in range(1, len(d)):
+        r = c[i] / c[i - 1] - 1
+        rt = (tw[d[i]] / tw[d[i - 1]] - 1) if d[i] in tw and d[i - 1] in tw else 0.0
+        R = (1 + r) / (1 + lev * rt)
+        if R < 0.6 or R > 1.6:
+            for j in range(i):
+                c[j] = round(c[j] * R, 4); a[j] = round(a[j] * R, 4)
+            found.append({"date": d[i], "ratio": round(1 / R, 3)})
+    s["c"], s["a"] = c, a
+    return found
 
 
 # ---------------- 訊號（跟 20 年回測同一套） ----------------
@@ -365,6 +393,9 @@ def signal(kind, c, n=None):
     return out
 
 
+twii_last = None
+
+
 def levels(j, c):
     """最新收盤的觸發價和距離"""
     sp = PART[j]; c = np.asarray(c, float); x = float(c[-1])
@@ -374,7 +405,13 @@ def levels(j, c):
         ma = float(c[-sp["n"]:].mean())
         return {"c": x, "ma": ma, "gap": x / ma - 1}
     ma20 = float(c[-20:].mean()); hi60 = float(c[-60:].max())
-    return {"c": x, "ma20": ma20, "hi60": hi60, "stop": hi60 * 0.85, "dd": x / hi60 - 1, "gap20": x / ma20 - 1}
+    out = {"c": x, "ma20": ma20, "hi60": hi60, "stop": hi60 * 0.85, "dd": x / hi60 - 1, "gap20": x / ma20 - 1,
+           "ma20_next": float(c[-19:].mean()), "stop_next": float(c[-59:].max()) * 0.85}   # 明天的觸發價（20 日線會含明天那天）
+    if twii_last:
+        tx = twii_last[1]
+        eq = lambda trig: tx * (1 + (trig / x - 1) / 2)                     # 00631L ≈ 2 倍日報酬 → 換算成加權指數點數（參考用）
+        out["twii"] = {"date": twii_last[0], "c": tx, "ma20": eq(out["ma20_next"]), "stop": eq(out["stop_next"])}
+    return out
 
 
 def why(j, lv, e):
@@ -397,6 +434,9 @@ def series(cache, k, use="a"):
 
 
 def sim(cache, key, nm, desc, W):
+    global twii_last
+    tx = cache.get("TWII") or {}
+    twii_last = (tx["d"][-1], tx["c"][-1]) if tx.get("d") else None
     """紙上模擬（本金＝1）：每天收盤算訊號、隔天照新部位；每月第一個交易日偏離超過門檻就調回比例"""
     L = sum(W.values())
     need = sorted({PART[j]["asset"] for j in W} | {PART[j].get("sig") for j in W if PART[j].get("sig")})
