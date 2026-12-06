@@ -224,7 +224,7 @@ function renderSlides() {
   const p = PH.p;
   $('#phCount').textContent = `${clipCount(p)} · 共 ${fmtS(totalDur(p))}`;
   $('#phSlides').innerHTML = p.slides.length ? p.slides.map((s, i) => `<div class="ph-slide" data-i="${i}">
-    <img src="${s.thumb}" alt="" data-a="go">
+    <img src="${s.thumb}" alt="" data-a="go" loading="lazy" decoding="async">
     <div class="ph-sl-mid"><b>${s.kind === 'video' ? `🎬 第 ${i + 1} 段 <button class="mini-btn" data-a="trim">✂️ ${fmtS(s.in)}–${fmtS(s.out)}</button>` : `第 ${i + 1} 張`}</b>${s.text?.title || s.text?.body ? `<small>📝 ${esc((s.text.title || s.text.body).slice(0, 14))}</small>` : ''}
       <div class="ph-step sm"><button data-a="dm">−</button><b>${s.d.toFixed(1)}秒</b><button data-a="dp">＋</button></div></div>
     <div class="ph-sl-btns"><button data-a="txt" class="${s.text ? 'on' : ''}">✏️</button><button data-a="up">↑</button><button data-a="down">↓</button><button data-a="rm">✕</button></div>
@@ -245,30 +245,68 @@ $('#phSlides').onclick = e => {
   saveProj(); renderSlides(); updTime(); drawAt(Math.min(PH.t, totalDur(p)));
 };
 $('#phAdd').onclick = () => $('#phFile').click();
-$('#phFile').onchange = async e => {
+$('#phFile').onchange = e => {
   const files = [...e.target.files]; e.target.value = '';
-  if (!files.length || !PH.p) return;
-  const p = PH.p; let ok = 0;
-  for (let k = 0; k < files.length; k++) {
-    toast(`加入照片 ${k + 1} / ${files.length}…`, 60000);
-    try {
-      let s;
-      if (/^video\//.test(files[k].type) || /\.(mov|mp4|m4v|webm)$/i.test(files[k].name)) {
-        if (kindOf(p) !== 'mix') { toast('照片工作室只能放照片；要放影片請用「綜合工作室」', 3500); continue; }
-        s = await videoSlide(files[k]);
-        await DB.put('blobs', files[k], photoKey(p.id, s.id));
-      } else {
-        const { blob, thumb, w, h } = await shrinkPhoto(files[k]);
-        s = { id: uid(), d: p.dur, thumb, w, h, text: null };
-        await DB.put('blobs', blob, photoKey(p.id, s.id));
-      }
-      p.slides.push(s); ok++;
-      if (ok === 1 || k === files.length - 1) { renderSlides(); updTime(); }
-    } catch (err) { console.warn(err); }
-  }
-  saveProj(true); renderSlides(); updTime(); drawAt(PH.t);
-  if (ok) toast(ok === files.length ? `✅ 加入 ${ok} 個` : `加入 ${ok} 個，${files.length - ok} 個沒有加入`, 2500);
+  if (files.length && PH.p) importPhotos(files);
 };
+// 一次匯入很多張（幾百張也可以）：兩張同時處理、按照選的順序放進去、每 20 張存一次、可以中途停止
+async function importPhotos(files) {
+  const p = PH.p, n = files.length, t0 = Date.now();
+  let ok = 0, fail = 0, done = 0, stop = false, quota = false, next = 0, flushed = 0;
+  const res = new Array(n);
+  let wake = null; try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  openSheet(`<h4>📥 加入照片中…</h4>
+    <p style="text-align:center;font-size:22px;font-weight:800;margin:6px 0" id="phImpN">0 / ${n}</p>
+    <div class="ph-imp-bar"><div id="phImpBar"></div></div>
+    <p class="hint" style="text-align:center;margin:6px 20px" id="phImpEta">準備中…</p>
+    <p class="hint" style="padding:0 20px">照片很多時要等幾分鐘，<b>請留在這個畫面、不要鎖螢幕</b>（已經加入的照片會一直保存）。</p>
+    <button class="sheet-item btnlike" data-a="stop" data-keep>⏹ 停止（保留已經加入的）</button>`, a => { if (a === 'stop') { stop = true; const b = $('#sheet [data-a=stop]'); if (b) b.textContent = '停止中…'; } });
+  const ui = () => {
+    if (!$('#phImpN')) return;
+    $('#phImpN').textContent = `${done} / ${n}`;
+    $('#phImpBar').style.width = (done / n * 100).toFixed(1) + '%';
+    const per = (Date.now() - t0) / Math.max(1, done), left = Math.round(per * (n - done) / 1000);
+    $('#phImpEta').textContent = done < 3 ? '處理中…' : left > 60 ? `大約還要 ${Math.ceil(left / 60)} 分鐘` : `大約還要 ${left} 秒`;
+  };
+  // 依照順序把處理好的照片放進專案
+  const flush = (final) => {
+    while (flushed < n && res[flushed] !== undefined) { if (res[flushed]) p.slides.push(res[flushed]); flushed++; }
+    if (final || flushed % 20 === 0) { saveProj(true); renderSlides(); updTime(); }
+  };
+  const one = async k => {
+    const f = files[k];
+    if (/^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) {
+      if (kindOf(p) !== 'mix') { toast('照片工作室只能放照片；要放影片請用「綜合工作室」', 3500); return null; }
+      const sl = await videoSlide(f);
+      await DB.put('blobs', f, photoKey(p.id, sl.id));
+      return sl;
+    }
+    const { blob, thumb, w, h } = await shrinkPhoto(f);
+    const sl = { id: uid(), d: p.dur, thumb, w, h, text: null };
+    await DB.put('blobs', blob, photoKey(p.id, sl.id));
+    return sl;
+  };
+  const worker = async () => {
+    while (!stop && !quota) {
+      const k = next++; if (k >= n) return;
+      try { res[k] = await one(k); if (res[k]) ok++; else fail++; }
+      catch (err) {
+        console.warn(err); res[k] = null; fail++;
+        if (err?.name === 'QuotaExceededError' || /quota|storage|空間/i.test(err?.message || '')) quota = true;
+      }
+      done++; ui(); flush(false);
+      if (done % 10 === 0) await new Promise(r => setTimeout(r, 0));   // 讓畫面有機會更新
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  for (let k = 0; k < n; k++) if (res[k] === undefined) res[k] = null;   // 停止後沒處理的
+  flush(true); drawAt(PH.t);
+  try { await wake?.release(); } catch {}
+  $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true;
+  if (quota) openSheet(`<h4>⚠️ 手機空間不夠了</h4><p class="hint" style="padding:0 20px">已經加入 ${ok} 張，剩下的沒辦法存。可以刪掉一些不用的影片、音樂或舊的工作室專案，再加入其他照片。</p><button class="sheet-item ph-big" data-a="no">知道了</button>`);
+  else if (stop) toast(`⏹ 已停止，加入了 ${ok} 張`, 3000);
+  else toast(fail ? `加入 ${ok} 張，${fail} 張讀不出來沒有加入` : `✅ 加入 ${ok} 張`, 3000);
+}
 const blobToDataURL = b => new Promise(r => { if (!b) return r(''); const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(''); fr.readAsDataURL(b); });
 async function videoSlide(blob, lib) {
   const pv = await probeVideo(blob);
@@ -318,12 +356,14 @@ async function shrinkPhoto(file) {
   const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
   const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('轉換失敗')), 'image/jpeg', 0.9));
-  const tk = 200 / Math.max(w, h), t = document.createElement('canvas');
+  const tk = 160 / Math.max(w, h), t = document.createElement('canvas');
   t.width = Math.round(w * tk); t.height = Math.round(h * tk);
   t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
   bmp.close?.();
-  return { blob, thumb: t.toDataURL('image/jpeg', 0.75), w, h };
+  c.width = c.height = 1;   // 馬上釋放記憶體（照片很多時 iPhone 才不會當掉）
+  return { blob, thumb: t.toDataURL('image/jpeg', 0.7), w, h };
 }
 
 /* 文字（像 PPT 一樣：標題＋內文，位置、大小、顏色、底色） */
@@ -742,7 +782,8 @@ async function encodeWebCodecs(p, c, ctx, W, H, tot, prog) {
   await loadScript('vendor/photo/mp4-muxer.js');
   let cfg = null;
   for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']) {
-    const t = { codec, width: W, height: H, bitrate: 5_000_000, framerate: FPS };
+    // 影片很長時（例如幾百張照片）降低位元率，整個檔案控制在約 400MB 內，iPhone 記憶體才放得下
+    const t = { codec, width: W, height: H, bitrate: Math.round(Math.max(1_000_000, Math.min(5_000_000, 400 * 8e6 / Math.max(1, totalDur(p))))), framerate: FPS };
     try { const r = await VideoEncoder.isConfigSupported(t); if (r.supported) { cfg = t; break; } } catch {}
   }
   if (!cfg) throw new Error('這台裝置不支援影片編碼');
@@ -902,7 +943,7 @@ async function exportPPT(p, prog) {
     drawPhoto(ctx, noKB, s, 0, W, H);
     const sl = pptx.addSlide();
     sl.background = { color: '000000' };
-    sl.addImage({ data: c.toDataURL('image/jpeg', 0.88), x: 0, y: 0, w: Wi, h: Hi });
+    sl.addImage({ data: c.toDataURL('image/jpeg', p.slides.length > 400 ? 0.7 : p.slides.length > 150 ? 0.78 : 0.88), x: 0, y: 0, w: Wi, h: Hi });   // 頁數很多時畫質稍降，避免 iPhone 記憶體不夠
     const t = s.text;
     if (t && (t.title || t.body)) {
       const base = Math.min(Wi, Hi) * 72, ts = Math.round(base * TSIZE[t.size || 'm'] * 0.95), bs = Math.round(ts * 0.62);

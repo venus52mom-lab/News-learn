@@ -585,3 +585,7 @@ label.sheet-item{cursor:pointer}
 .sheet .sv-seg{margin:4px 16px 10px}
 .sheet .sv-seg button.active{background:#ff3b5c;color:#fff}
 .sv-vol.in-sheet{padding:6px 20px 10px}
+
+.ph-imp-bar{height:10px;margin:4px 24px;border-radius:5px;background:var(--chip);overflow:hidden}
+.ph-imp-bar div{height:100%;width:0;background:linear-gradient(90deg,#ff3b5c,#ff8a3d);transition:width .2s}
+.sheet-item.ph-big,.sheet-item.btnlike{width:calc(100% - 32px)}
