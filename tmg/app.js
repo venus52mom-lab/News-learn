@@ -1,4 +1,4 @@
-/* 台美金三腳控制台（GitHub Pages 靜態網頁）
+/* 穩金組合控制台（GitHub Pages 靜態網頁）
    資料：data/live.json（每天收盤後 GitHub Actions 更新）、data/static.json（20 年回測、平行宇宙、提領模擬）
    你輸入的持股、本金只存在這台手機／電腦的瀏覽器裡（localStorage），不會上傳。 */
 "use strict";
@@ -14,9 +14,10 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem("tmg_" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("tmg_" + k, JSON.stringify(v)); } catch (e) { } },
 };
-const COLORS = { TW50h: "var(--tw)", TQQQ200: "var(--us)", GOLD: "var(--gold)" };
-const SHORT = { TW50h: "00631L", TQQQ200: "TQQQ", GOLD: "黃金 GLDM" };
-let LIVE = null, STAT = null, B = null, OBS = null;
+const COLORS = { TW50h: "var(--tw)", TQQQ200: "var(--us)", GOLD: "var(--gold)", QQQh: "var(--us)", T50h: "var(--pos)" };
+const SHORT = { TW50h: "00631L", TQQQ200: "TQQQ", GOLD: "黃金 GLDM", QQQh: "QQQ", T50h: "0050" };
+const MAIN = "穩金組合"; const KEYS = ["TW50h", "GOLD", "QQQh", "T50h"];
+let LIVE = null, STAT = null, B = null, TMG = null, OBS = null;
 const charts = {};
 
 /* ---------------- 密碼 ---------------- */
@@ -41,9 +42,9 @@ $("#logout").addEventListener("click", e => { e.preventDefault(); LS.set("ok", n
 async function start() {
   $("#gate").hidden = true; $("#app").hidden = false;
   try {
-    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=3").then(r => r.json())]);
+    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=4").then(r => r.json())]);
     try { OBS = await fetch("data/obs.json?" + Date.now()).then(r => r.json()); } catch (e) { OBS = null; }
-    LIVE = a; STAT = b; B = LIVE.combos.find(c => c.key === "B");
+    LIVE = a; STAT = b; B = LIVE.combos.find(c => c.key === "J"); TMG = LIVE.combos.find(c => c.key === "B");
   } catch (e) {
     $("#p-home").innerHTML = `<div class="banner bad big"><div class="t">資料讀不到</div>網路可能斷了，或資料檔壞了。重新整理試試；還是不行就到元大 App 自己看收盤價，對照「說明」頁的規則。</div>`;
     return;
@@ -88,12 +89,12 @@ function itemIssue(it) {
   const maybe = (it.maybe || []).filter(d => !(d in f) && !(SYMS_MKT[it.sym] === "US" && HOL_US[d]));
   return { miss, behind, old, failed: !it.ok, maybe, bad: miss.length > 0 || behind || old };
 }
-const SYMS_MKT = { "00631L": "TW", "0050": "TW", "TWII": "TW", QQQ: "US", TQQQ: "US", GLDM: "US", GLD: "US", SOXX: "US", SOXL: "US", FX: "FX", IRX: "US" };
+const SYMS_MKT = { "00631L": "TW", "0050": "TW", "0056": "TW", "TWII": "TW", QQQ: "US", TQQQ: "US", GLDM: "US", GLD: "US", SOXX: "US", SOXL: "US", FX: "FX", IRX: "US" };
 // 會影響訊號或下單的資料有沒有問題
 function dataProblems() {
   const out = [];
-  for (const key of ["TW50h", "TQQQ200", "GOLD"]) for (const it of dataItems(key)) {
-    if (it.sym === "0050" && !LS.get("ph_on", false)) continue;
+  for (const key of KEYS) for (const it of dataItems(key)) {
+    if (key === "TW50h" && it.sym === "0050") continue;
     if (it.sym === "GLD") continue;
     const s = itemIssue(it); if (s.bad) out.push({ key, it, s });
   }
@@ -157,7 +158,7 @@ function nearInfo(sl) {
 
 // 持股（使用者輸入的股數）→ 市值
 // 交易紀錄（分批買賣）：只存在這台裝置
-const JSYM = { "00631L": { ccy: "TWD", key: "TW50h" }, TQQQ: { ccy: "USD", key: "TQQQ200" }, GLDM: { ccy: "USD", key: "GOLD" }, "0050": { ccy: "TWD", key: "PH" } };
+const JSYM = { "00631L": { ccy: "TWD", key: "TW50h" }, GLDM: { ccy: "USD", key: "GOLD" }, QQQ: { ccy: "USD", key: "QQQh" }, "0050": { ccy: "TWD", key: "T50h" }, TQQQ: { ccy: "USD", key: "TQQQ200" } };
 function journal() { return LS.get("journal", []) || []; }
 function ledger() {
   const J = journal().map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i);
@@ -182,18 +183,20 @@ function holdings() {
   let h = LS.get("hold", null), L = null;
   if (journal().length) {
     L = ledger();
-    h = { tw: L.pos["00631L"].sh, tq: L.pos.TQQQ.sh, gd: L.pos.GLDM.sh, ph: L.pos["0050"].sh, twd: L.cash, usd: 0 };
+    h = { tw: L.pos["00631L"].sh, tq: L.pos.TQQQ.sh, gd: L.pos.GLDM.sh, qq: L.pos.QQQ.sh, t50: L.pos["0050"].sh, twd: L.cash, usd: 0 };
   }
   if (!h) return null;
   const f = fx();
   const v = {
     TW50h: (h.tw || 0) * (px("00631L") || 0),
-    PH: (h.ph || 0) * (px("0050") || 0),
+    PH: 0,
+    T50h: ((h.t50 || 0) + (h.ph || 0)) * (px("0050") || 0),
+    QQQh: (h.qq || 0) * (px("QQQ") || 0) * f,
     TQQQ200: (h.tq || 0) * (px("TQQQ") || 0) * f,
     GOLD: (h.gd || 0) * (px("GLDM") || (px("GLD") ? px("GLD") / 5.0 : 0)) * f,
     cash: (h.twd || 0) + (h.usd || 0) * f,
   };
-  v.total = v.TW50h + v.PH + v.TQQQ200 + v.GOLD + v.cash;
+  v.total = v.TW50h + v.T50h + v.QQQh + v.TQQQ200 + v.GOLD + v.cash;
   return { h, v, L };
 }
 function capital() {
@@ -201,11 +204,13 @@ function capital() {
   if (H && H.v.total > 0) return { total: H.v.total, from: H.L ? "你的交易紀錄（持股市值＋剩下的現金）" : "你輸入的持股" };
   const c = LS.get("cap", null);
   if (c) return { total: c, from: "你輸入的本金" };
-  return { total: 1_000_000, from: "範例 100 萬（到「台美金三腳」頁輸入你的持股，數字會變成你的）" };
+  return { total: 1_000_000, from: "範例 100 萬（到「穩金組合」頁輸入你的持股，數字會變成你的）" };
 }
 function priceOf(sl) {
   if (sl.key === "TW50h") return { p: px("00631L"), ccy: "元", unit: "股", sym: "00631L" };
   if (sl.key === "TQQQ200") return { p: px("TQQQ"), ccy: "美元", unit: "股", sym: "TQQQ" };
+  if (sl.key === "QQQh") return { p: px("QQQ"), ccy: "美元", unit: "股", sym: "QQQ" };
+  if (sl.key === "T50h") return { p: px("0050"), ccy: "元", unit: "股", sym: "0050" };
   return { p: px("GLDM") || (px("GLD") ? px("GLD") / 5.0 : null), ccy: "美元", unit: "股", sym: "GLDM" };
 }
 function toShares(sl, twd) {
@@ -216,7 +221,7 @@ function toShares(sl, twd) {
 
 // 下單清單：目標 vs 現在
 function orders(sls, cap, H) {
-  const usePH = LS.get("ph_on", false);
+  const usePH = false;   // 穩金組合的 0050 是正式的一個部位，不再用「暫放」
   const res = [];
   for (const sl of sls) {
     const tgt = cap * sl.w * sl.stateNow;
@@ -251,13 +256,13 @@ function actionText(sl, from, to, cap) {
   const sh = toShares(sl, amt);
   const verb = to > from ? "買進" : "賣出";
   const what = to === 0 ? `賣出全部 ${P.sym}` : to === 1 && from === 0 ? `買進 ${P.sym}（全倉）` : to === 0.5 && from === 0 ? `買進 ${P.sym}（半倉）` : to === 0.5 ? `賣掉一半 ${P.sym}` : `加碼到全倉 ${P.sym}`;
-  const when = sl.key === "TW50h" ? "下一個台股交易日 9:00 開盤" : "下一個美股交易日開盤（台灣晚上 9:30／冬令 10:30）";
+  const when = sl.key === "TW50h" || sl.key === "T50h" ? "下一個台股交易日 9:00 開盤" : "下一個美股交易日開盤（台灣晚上 9:30／冬令 10:30）";
   return { what, verb, amt, sh, when, P };
 }
 
 // 資料來源與缺漏（每一腳）＋手動補資料
-const SYMN = { "00631L": "00631L", "0050": "0050", QQQ: "QQQ", TQQQ: "TQQQ", GLDM: "GLDM", GLD: "GLD", FX: "美元匯率", IRX: "美國 3 個月國庫券利率" };
-const SLN = { TW50h: "00631L 回撤出場", TQQQ200: "TQQQ 趨勢", GOLD: "黃金 長抱", OTHER: "其他" };
+const SYMN = { "00631L": "00631L", "0050": "0050", "0056": "0056", QQQ: "QQQ", TQQQ: "TQQQ", GLDM: "GLDM", GLD: "GLD", FX: "美元匯率", IRX: "美國 3 個月國庫券利率" };
+const SLN = { TW50h: "00631L 回撤出場", TQQQ200: "TQQQ 趨勢", GOLD: "黃金 長抱", QQQh: "QQQ 長抱", T50h: "0050 長抱", OTHER: "其他" };
 function issueText(it, s) {
   const t = [];
   if (!it.ok) t.push(`今天沒抓到（${(it.err || []).map(e => e.split("：")[0]).join("、") || "全部來源失敗"}），用上次存的`);
@@ -270,10 +275,10 @@ function dataCard() {
   const D = LIVE.data;
   if (!D) return `<div class="card" style="margin-top:12px"><h3>資料來源與缺漏</h3><div class="muted small">等下一次自動更新後才會顯示。</div></div>`;
   const groups = [];
-  for (const key of ["TW50h", "TQQQ200", "GOLD", "OTHER"]) {
-    const lines = (D[key] || []).map(it => {
+  for (const key of [...KEYS, "OTHER"]) {
+    const lines = (D[key] || []).filter(it => !(key === "TW50h" && it.sym === "0050")).map(it => {
       const s = itemIssue(it); const t = issueText(it, s);
-      const minor = key === "OTHER" || it.sym === "GLD" || (it.sym === "0050" && !LS.get("ph_on", false));
+      const minor = key === "OTHER" || it.sym === "GLD";
       const cls = !t.length ? "long" : minor ? "half" : "flat";
       const man = lastFill(it.sym, it.last);
       return `<div style="padding:8px 0;border-top:1px solid var(--line)">
@@ -287,8 +292,8 @@ function dataCard() {
   }
   // 需要補的日期 → 快速按鈕
   const need = [];
-  for (const key of ["TW50h", "TQQQ200", "GOLD"]) for (const it of D[key] || []) {
-    if (it.sym === "GLD") continue;
+  for (const key of KEYS) for (const it of D[key] || []) {
+    if (it.sym === "GLD" || (key === "TW50h" && it.sym === "0050")) continue;
     const s = itemIssue(it);
     s.miss.forEach(d => need.push([it.sym, d]));
     if (s.behind && it.peer_last) need.push([it.sym, it.peer_last]);
@@ -303,7 +308,7 @@ function dataCard() {
     <div class="muted small">有「有缺」的時候，到元大 App 查那一天的<b>收盤價</b>填進來，網頁會用跟回測一樣的規則重算訊號和股數。只存在這台裝置；之後自動更新抓到同一天，就以自動抓到的為準。</div>
     ${uniq.length ? `<div class="row" style="margin-top:8px">${uniq.map(([k, d]) => `<button type="button" class="btn sm" data-need="${esc(k)}|${esc(d)}">補 ${esc(SYMN[k] || k)} ${esc(d)}</button>`).join("")}</div>` : `<div class="banner ok small" style="margin-top:8px">目前不用補，資料都齊。</div>`}
     <form id="fill-f" class="grid g4" style="margin-top:8px">
-      <label class="f">哪一個<select name="sym">${["00631L", "QQQ", "TQQQ", "GLDM", "0050", "FX"].map(k => `<option value="${k}">${esc(SYMN[k])}${k === "QQQ" ? "（TQQQ 的訊號）" : ""}</option>`).join("")}</select></label>
+      <label class="f">哪一個<select name="sym">${["00631L", "GLDM", "QQQ", "0050", "FX"].map(k => `<option value="${k}">${esc(SYMN[k])}</option>`).join("")}</select></label>
       <label class="f">哪一天<input name="d" type="date" value="${today()}"></label>
       <label class="f">收盤價<input name="v" type="number" step="0.0001" inputmode="decimal" placeholder="例如 27.35"></label>
       <div class="row"><button type="submit">補上並重算</button></div></form>
@@ -337,7 +342,7 @@ function whyNow(sl) {
 /* ---------------- 總覽 ---------------- */
 function renderHome() {
   const el = $("#p-home");
-  if (!B || B.error) { el.innerHTML = `<div class="banner bad big"><div class="t">台美金三腳算不出來</div>${esc(B && B.error)}。請先到元大 App 看收盤價，對照「說明」頁的規則。</div>`; return; }
+  if (!B || B.error) { el.innerHTML = `<div class="banner bad big"><div class="t">穩金組合算不出來</div>${esc(B && B.error)}。請先到元大 App 看收盤價，對照「說明」頁的規則。</div>`; return; }
   const sls = sleevesNow();
   const C = capital(); const H = holdings();
   const sig = newSignals(sls);
@@ -358,13 +363,12 @@ function renderHome() {
       <div class="order" style="margin-top:8px">${esc(a.when)}：${esc(a.what)}</div>
       ${a.rem ? `<div>目標 <b class="num">${wan(a.rem.tgt)}</b>，你現在有 <b class="num">${wan(a.rem.cur)}</b>（照你的紀錄）→ 還要${a.rem.d >= 0 ? "買" : "賣"}：</div>` : ""}
       <div>金額約 <b class="num">${wan(a.amt)}</b> 台幣${a.sh ? `，約 <b class="num">${fmt(a.sh)}</b> 股（以 ${esc(a.P.sym)} ${fmt(a.P.p, 2)} ${a.P.ccy} 估）` : ""}，帳戶：${esc(s.sl.acct)}。依據：${esc(C.from)}。</div>
-      ${s.sl.key === "TW50h" && s.ch.to === 0 && LS.get("ph_on", false) ? `<div>你有開「0050 暫放另一半」：00631L 全部出場時，<b>0050 也一起賣掉</b>。</div>` : ""}
       <div class="row" style="margin-top:10px"><a class="btn sm" href="#tmg">看細節和計算</a>${s.acked ? "" : `<button class="btn sm ghost" data-ack="${esc(s.id)}">我已經下單了</button>`}</div></div>`;
   }
   // 2) 資料抓不到
   if (st.list.length || st.runAge > 30) {
     h += `<div class="banner warn"><b>⚠ 資料有缺</b>：${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}${st.runAge > 30 ? `${st.list.length ? "；" : ""}自動更新已經 ${fmt(st.runAge)} 小時沒跑了` : ""}。
-      訊號可能不準。請到元大 App 查收盤價，到「台美金三腳」頁最下面的「手動補資料」填上，網頁會幫你重算。</div>`;
+      訊號可能不準。請到元大 App 查收盤價，到「穩金組合」頁最下面的「手動補資料」填上，網頁會幫你重算。</div>`;
   }
   // 2b) 偵測到分割
   for (const k of ["00631L", "0050"]) {
@@ -378,15 +382,15 @@ function renderHome() {
   const t = today(); const mo = +t.slice(5, 7); const dd = +t.slice(8, 10);
   const oo = orders(sls, C.total, H);
   const bandHit = H ? oo.filter(o => !o.ph && o.sl.stateNow > 0 && o.tgt > 0 && Math.abs(o.cur / o.tgt - 1) > (o.sl.band || 0.1)) : [];
-  if (dd <= 5 && bandHit.length) h += `<div class="banner info">📅 <b>月初調比例</b>：${bandHit.map(o => `${esc(SHORT[o.sl.key])} 偏離 ${spct(o.cur / o.tgt - 1)}`).join("、")}（超過門檻）。到「台美金三腳」頁看要買賣多少。</div>`;
+  if (dd <= 5 && bandHit.length) h += `<div class="banner info">📅 <b>月初調比例</b>：${bandHit.map(o => `${esc(SHORT[o.sl.key])} 偏離 ${spct(o.cur / o.tgt - 1)}`).join("、")}（超過門檻）。到「穩金組合」頁看要買賣多少。</div>`;
   if (mo === 1) h += `<div class="banner info">💰 <b>一月是領錢月</b>：到「提領」頁看今年可以領多少、從哪一腳拿。</div>`;
   if (!sig.length && !near.length && !st.list.length) h += `<div class="banner ok">今天沒有新訊號，什麼都不用做。</div>`;
 
   // 最新價格
-  const PX = [["00631L", "00631L", "元"], ["QQQ", "QQQ（TQQQ 的訊號）", "美元"], ["TQQQ", "TQQQ", "美元"], ["GLDM", "GLDM 黃金", "美元"], ["0050", "0050", "元"]];
+  const PX = [["00631L", "00631L", "元"], ["GLDM", "GLDM 黃金", "美元"], ["QQQ", "QQQ", "美元"], ["0050", "0050", "元"]];
   h += `<div class="card" style="margin-bottom:12px"><div class="row small" style="gap:6px 18px">${PX.filter(x => LIVE.px[x[0]]).map(([k, n, u]) => { const q = LIVE.px[k]; const man = lastFill(k, q.d); return `<span>${esc(n)} <b class="num">${fmt(px(k), 2)}</b> ${man ? "" : `<span class="num ${q.chg >= 0 ? "pos" : "neg"}">${spct(q.chg)}</span> `}<span class="muted">${esc(man ? man.d.slice(5) + " 你補的" : q.d.slice(5))}</span></span>`; }).join("")}<span>美元 <b class="num">${fmt(fx(), 2)}</b></span></div></div>`;
   // 狀態卡
-  h += `<div class="grid g3">` + sls.map(sl => {
+  h += `<div class="grid g4">` + sls.map(sl => {
     const P = priceOf(sl);
     return `<a class="card sl ${sl.key}" href="#tmg" style="text-decoration:none;color:inherit">
       <div class="row"><b>${esc(SHORT[sl.key])}</b><span class="muted small">${pct(sl.w, 0)}</span><span class="sp"></span><span class="chip ${stateCls(sl.stateNow)}">${stateName(sl.stateNow)}</span></div>
@@ -400,44 +404,47 @@ function renderHome() {
   h += `<div class="grid g4" style="margin-top:12px">
     <div class="card kpi"><div class="l">計算用的資金</div><div class="v num">${wan(C.total)}</div><div class="muted small">${esc(C.from)}</div></div>
     <div class="card kpi"><div class="l">紙上模擬今年</div><div class="v num ${yr >= 0 ? "pos" : "neg"}">${spct(yr)}</div><div class="muted small">從 ${esc(B.start)} 起年化 ${pct(B.cagr)}</div></div>
-    <div class="card kpi"><div class="l">離高點回撤（紙上）</div><div class="v num ${B.dd > 0.15 ? "neg" : ""}">${pct(-B.dd)}</div><div class="muted small">20 年回測最大 ${pct(-0.2846)}</div></div>
+    <div class="card kpi"><div class="l">離高點回撤（紙上）</div><div class="v num ${B.dd > 0.15 ? "neg" : ""}">${pct(-B.dd)}</div><div class="muted small">20 年回測最大 ${pct(-(pool("jg") || { stats: { full: {} } }).stats.full.mdd)}</div></div>
     <div class="card kpi"><div class="l">美元匯率</div><div class="v num">${fmt(fx(), 2)}</div><div class="muted small">${esc(LIVE.status.FX ? LIVE.status.FX.last : "")}</div></div></div>`;
-  h += `<div class="card" style="margin-top:12px"><div class="row"><h3 style="margin:0">紙上模擬（每 1 元本金）</h3><span class="sp"></span><span class="muted small">用真實收盤價、照規則每天算</span></div><div class="chart"><canvas id="c-home"></canvas></div></div>`;
+  h += compareCard("home");
   el.innerHTML = h;
   el.querySelectorAll("[data-ack]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.ack] = 1; LS.set("ack", a); renderHome(); }));
   $("#b-home").hidden = !sig.some(s => !s.acked);
-  lineChart("c-home", [{ label: "台美金三腳（紙上）", data: B.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--gold") }], false);
+  drawCompare("home");
 }
 
-/* ---------------- 台美金三腳 ---------------- */
+/* ---------------- 穩金組合（主頁） ---------------- */
 function renderTmg() {
   const el = $("#p-tmg");
   if (!B || B.error) { el.innerHTML = `<div class="banner bad">資料不足，算不出來。</div>`; return; }
   const sls = sleevesNow(); const C = capital(); const H = holdings();
   const st = staleList();
   const hv = LS.get("hold", {}) || {};
-  let h = `<h2>台美金三腳：00631L 回撤出場 35%／TQQQ 趨勢 25%／黃金 40%</h2>`;
+  let h = `<h2>穩金組合：00631L 回撤出場 37%／黃金 37%／QQQ 長抱 21%／0050 長抱 5%</h2>`;
   if (st.list.length) h += `<div class="banner warn"><b>⚠ 資料有缺：</b>${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}。
     自動更新還會再試；急的話請到元大 App 查收盤價，填在下面「<a href="#tmg" onclick="setTimeout(()=>document.getElementById('data-card').scrollIntoView(),50)">手動補資料</a>」，網頁會用一樣的規則幫你算。</div>`;
   // 子策略卡
-  h += `<div class="grid g3">` + sls.map(sl => sleeveCard(sl, C, H)).join("") + `</div>`;
-  h += `<div class="card" style="margin-top:12px"><h3>怎麼操作（元大證券 App）</h3><div class="grid g3">
-    <div><b style="color:var(--tw)">00631L（台股帳戶）</b><ol class="rules small">
+  h += `<div class="grid g2">` + sls.map(sl => sleeveCard(sl, C, H)).join("") + `</div>`;
+  h += `<div class="card" style="margin-top:12px"><h3>怎麼操作（元大證券 App）</h3><div class="grid g2">
+    <div><b style="color:var(--tw)">00631L 37%（台股帳戶）— 唯一要看訊號的</b><ol class="rules small">
       <li>訊號在<b>台股收盤後</b>（14:30）才確定，總覽出現紅色橫幅才動。</li>
-      <li>隔天開盤前（8:30–9:00）下單：「下單 → 證券 → 00631L」，買進或賣出，價格選<b>市價</b>或略高（買）／略低（賣）於前一天收盤的限價。</li>
+      <li>隔天開盤前（8:30–9:00）下單：「下單 → 證券 → 00631L」，價格選<b>市價</b>或略高（買）／略低（賣）於前一天收盤的限價。</li>
       <li>股數照總覽寫的；不足 1 張（1,000 股）的部分用<b>盤中零股</b>下單。</li>
-      <li>有用 0050 暫放另一半：00631L 回到全倉時賣 0050、買 00631L；00631L 全部出場時 0050 也一起賣。</li></ol></div>
-    <div><b style="color:var(--us)">TQQQ（複委託）</b><ol class="rules small">
-      <li>訊號看 <b>QQQ 的正式收盤</b>（台灣早上 5:00／夏令 4:00 後確定），盤前盤後、夜盤都不看。</li>
-      <li>先在 App「複委託 → 換匯」準備美元（或用台幣交割）。</li>
-      <li>當天白天就可以下<b>預約單</b>：「複委託 → 美股 → TQQQ」，晚上美股開盤（21:30／冬令 22:30）成交。用限價單，買進可設比前一天收盤高約 1%。</li>
-      <li>賣出後的錢留在美元帳戶，等下次進場。</li></ol></div>
-    <div><b style="color:var(--gold)">GLDM 黃金（複委託）</b><ol class="rules small">
+      <li>賣出的錢<b>留在台幣帳戶</b>，算是這個部位的現金，等下次進場訊號再買回 00631L，不要拿去買其他三樣。</li></ol></div>
+    <div><b style="color:var(--gold)">GLDM 黃金 37%（複委託）</b><ol class="rules small">
       <li>買進後一直抱著，不看訊號。</li>
-      <li>只在<b>每月第一個交易日</b>檢查：偏離目標 15% 以上才買或賣回到 40%。</li>
-      <li>一月要領錢時，如果黃金超出最多，就從黃金賣。</li>
-      <li>GLDM 費用 0.10%，比 GLD（0.40%）便宜，效果一樣。</li></ol></div></div>
-    <div class="muted small">一般日子什麼都不用做。只有三種時候要動：① 總覽紅色訊號橫幅 ② 每月第一個交易日偏離超過門檻 ③ 一月領錢。</div></div>`;
+      <li>只在<b>每月第一個交易日</b>檢查：偏離 37% 超過 15%（低於 31.5% 或高於 42.6%）才買賣回 37%。</li>
+      <li>GLDM 費用 0.10%，比 GLD（0.40%）便宜，效果一樣。</li></ol></div>
+    <div><b style="color:var(--us)">QQQ 21%（複委託）</b><ol class="rules small">
+      <li>買進後一直抱著，不看 200 日線、不看訊號。</li>
+      <li>也可以買 <b>QQQM</b>（同一個指數、費用 0.15% 比 QQQ 的 0.20% 低），網頁用 QQQ 的價格算，金額照抄就好。</li>
+      <li>每月第一個交易日檢查：偏離 21% 超過 15%（低於 17.9% 或高於 24.2%）才調。</li>
+      <li>先在 App「複委託 → 換匯」準備美元，白天下<b>預約單</b>，晚上美股開盤成交。</li></ol></div>
+    <div><b style="color:var(--pos)">0050 5%（台股帳戶）</b><ol class="rules small">
+      <li>買進後一直抱著。</li>
+      <li>每月第一個交易日檢查：偏離 5% 超過 15%（低於 4.25% 或高於 5.75%）才調。金額小，用零股買就好。</li>
+      <li>嫌麻煩可以併進 QQQ 或 00631L 部位，影響很小。</li></ol></div></div>
+    <div class="muted small">一般日子什麼都不用做。只有三種時候要動：① 總覽紅色訊號橫幅（只有 00631L 會有）② 每月第一個交易日偏離超過門檻 ③ 一月領錢。</div></div>`;
 
   // 下單清單
   const oo = orders(sls, C.total, H);
@@ -455,30 +462,31 @@ function renderTmg() {
       }
       return `<tr><td>${esc(o.ph ? "0050 暫放" : SHORT[sl.key])}</td><td class="r num">${wan(o.tgt)}</td><td class="r num">${o.cur == null ? "—" : wan(o.cur)}</td><td class="r num">${o.diff == null ? "—" : wan(o.diff)}</td><td>${todo}</td></tr>`;
     }).join("")}
-    <tr><td>現金（台幣＋美元）</td><td class="r num">${wan(C.total - oo.reduce((a, o) => a + o.tgt, 0))}</td><td class="r num">${H ? wan(H.v.cash) : "—"}</td><td></td><td class="muted small">空手的那幾腳的錢</td></tr></table></div>
-    <div class="note muted small">平常只有<b>訊號改變</b>才動；比例偏離只在<b>每月第一個交易日</b>檢查，00631L 偏離超過 8%、TQQQ 超過 10%、黃金超過 15% 才調。</div></div>`;
+    <tr><td>現金（台幣＋美元）</td><td class="r num">${wan(C.total - oo.reduce((a, o) => a + o.tgt, 0))}</td><td class="r num">${H ? wan(H.v.cash) : "—"}</td><td></td><td class="muted small">00631L 空手／半倉時沒買的錢</td></tr></table></div>
+    <div class="note muted small">平常只有 00631L <b>訊號改變</b>才動；比例偏離只在<b>每月第一個交易日</b>檢查，00631L 偏離超過 8%、黃金／QQQ／0050 超過 15% 才調。00631L 空手或半倉時，沒買的那份留現金，不要拿去補其他部位。</div></div>`;
 
   // 我的持股
   h += `<div class="card" style="margin-top:12px"><h3>我的持股（只存在這台裝置）</h3>${journal().length ? `<div class="banner info small">你已經有交易紀錄，持股和現金改用<b>下面的交易紀錄</b>自動算，這裡填的不會用到。</div>` : ""}
     <div class="muted small">填股數就好，市值用最新收盤價和匯率算。填了以後，總覽的下單金額會照你的真實資金算。</div>
     <form id="hold-f" class="grid g3" style="margin-top:8px">
       <label class="f">00631L 股數<input name="tw" type="number" inputmode="decimal" value="${hv.tw ?? ""}"></label>
-      <label class="f">TQQQ 股數<input name="tq" type="number" inputmode="decimal" value="${hv.tq ?? ""}"></label>
       <label class="f">GLDM 股數<input name="gd" type="number" inputmode="decimal" value="${hv.gd ?? ""}"></label>
+      <label class="f">QQQ（或 QQQM 換算成 QQQ）股數<input name="qq" type="number" inputmode="decimal" value="${hv.qq ?? ""}"></label>
+      <label class="f">0050 股數<input name="t50" type="number" inputmode="decimal" value="${hv.t50 ?? hv.ph ?? ""}"></label>
       <label class="f">台幣現金（給這個組合用的）<input name="twd" type="number" inputmode="decimal" value="${hv.twd ?? ""}"></label>
       <label class="f">美元現金<input name="usd" type="number" inputmode="decimal" value="${hv.usd ?? ""}"></label>
-      <label class="f">0050 股數（暫放用，可不填）<input name="ph" type="number" inputmode="decimal" value="${hv.ph ?? ""}"></label>
+      <label class="f">TQQQ 股數（舊的台美金三腳還沒賣完才填）<input name="tq" type="number" inputmode="decimal" value="${hv.tq ?? ""}"></label>
       <div class="row"><button type="submit">存起來</button><button type="button" class="btn ghost" id="hold-clear">清除</button></div>
     </form>
-    <label class="row small" style="margin-top:6px"><input type="checkbox" id="ph-on" ${LS.get("ph_on", false) ? "checked" : ""}> 00631L 半倉時，另一半先放 0050；00631L 全部出場時 0050 一起賣（你之前選的做法）</label>
-    ${H ? `<div class="small" style="margin-top:6px">目前市值：00631L ${wan(H.v.TW50h)}、TQQQ ${wan(H.v.TQQQ200)}、黃金 ${wan(H.v.GOLD)}、0050 ${wan(H.v.PH)}、現金 ${wan(H.v.cash)}，合計 <b>${wan(H.v.total)}</b></div>` : ""}</div>`;
+    ${H ? `<div class="small" style="margin-top:6px">目前市值：00631L ${wan(H.v.TW50h)}、黃金 ${wan(H.v.GOLD)}、QQQ ${wan(H.v.QQQh)}、0050 ${wan(H.v.T50h)}${H.v.TQQQ200 ? `、TQQQ ${wan(H.v.TQQQ200)}` : ""}、現金 ${wan(H.v.cash)}，合計 <b>${wan(H.v.total)}</b></div>` : ""}${H && H.v.TQQQ200 > 1000 ? `<div class="banner warn small" style="margin-top:6px">你還有 TQQQ ${wan(H.v.TQQQ200)}：穩金組合沒有 TQQQ。換過來時賣掉 TQQQ，錢拿去補 QQQ 和其他部位的差額（看上面的表）。它已經算進總資產。</div>` : ""}</div>`;
 
   h += journalCard(sls, C, H);
   h += emergencyCard(C);
   h += dataCard();
 
   // 圖和歷史
-  h += `<div class="card" style="margin-top:12px"><h3>紙上模擬（${esc(B.start)} 起，每 1 元）</h3><div class="chart"><canvas id="c-tmg"></canvas></div>
+  h += compareCard("tmg");
+  h += `<div class="card" style="margin-top:12px"><h3>紙上模擬（${esc(B.start)} 起，每 1 元；每天收盤後自動更新）</h3><div class="chart"><canvas id="c-tmg"></canvas></div>
     <div class="row small muted"><span>年化 ${pct(B.cagr)}</span><span>最大回撤 ${pct(B.mdd)}</span><span>年度：${B.years.map(y => `${y[0]} ${spct(y[1], 0)}`).join("、")}</span></div></div>`;
   h += `<div class="card" style="margin-top:12px"><h3>最近的進出場紀錄（紙上）</h3><div class="tw"><table class="tbl"><tr><th>日期（收盤）</th><th>哪一腳</th><th>變化</th></tr>
     ${B.moves.slice().reverse().slice(0, 30).map(m => `<tr><td class="num">${esc(m.d)}</td><td>${esc(m.j === "ALL" ? "全部" : SHORT[m.j] || m.j)}</td><td>${m.t ? esc(m.t) : `${stateName(m.from)} → ${stateName(m.to)}`}</td></tr>`).join("")}</table></div>
@@ -486,10 +494,10 @@ function renderTmg() {
   el.innerHTML = h;
   $("#hold-f").addEventListener("submit", e => { e.preventDefault(); const f = new FormData(e.target); const o = {}; for (const [k, v] of f) o[k] = v === "" ? 0 : +v; LS.set("hold", o); renderTmg(); });
   $("#hold-clear").addEventListener("click", () => { LS.set("hold", null); renderTmg(); });
-  $("#ph-on").addEventListener("change", e => { LS.set("ph_on", e.target.checked); renderTmg(); });
   bindDataCard(renderTmg);
   bindJournal();
-  lineChart("c-tmg", [{ label: "台美金三腳（紙上）", data: B.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--gold") }], false);
+  lineChart("c-tmg", [{ label: "穩金組合（紙上）", data: B.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--gold") }].concat(TMG && !TMG.error ? [{ label: "台美金三腳（紙上）", data: TMG.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--us") }] : []), false);
+  drawCompare("tmg");
 }
 
 function sleeveCard(sl, C, H) {
@@ -498,13 +506,14 @@ function sleeveCard(sl, C, H) {
   let rules = "", meter = "";
   if (sl.key === "TW50h") {
     rules = `<ul class="rules">
-      <li><b>進場</b>：空手時，00631L 收盤<b>站上 20 日均線</b> → 隔天開盤買 35% 的錢。</li>
+      <li><b>進場</b>：空手時，00631L 收盤<b>站上 20 日均線</b> → 隔天開盤買 ${pct(sl.w, 0)} 的錢。</li>
+      <li>算法：<b>回撤</b> ＝ 收盤 ÷ 最近 60 個交易日最高收盤 − 1；<b>20 日線</b> ＝ 最近 20 天收盤平均。都用還原價。</li>
       <li><b>減半</b>：收盤比<b>最近 60 天最高收盤低超過 15%</b>，但還在 20 日線上 → 只留一半。</li>
       <li><b>出場</b>：收盤比 60 日高低超過 15%，<b>而且</b>跌破 20 日線 → 隔天開盤全賣。</li>
       <li>只是跌破 20 日線、沒有離高點 −15% → <b>不賣</b>。</li>
       <li><b>分割不影響訊號</b>：網頁用的是「還原價」（分割、配息都已經調整過，像 1 拆 22 之後，以前的價格也會一起除以 22），所以 20 日線、60 日高點都是同一個基準。萬一某個資料來源沒有調整，網頁會拿加權指數比對：00631L 某天跟加權指數×2 差超過 40%（漲跌停只有 ±20%，不可能），就判定是分割，自動把以前的價格調成新的基準，並在總覽提醒你。</li>
       <li>分割後你手上的股數會變多、價格變低，<b>總金額不變</b>。下單股數照網頁用最新價格算的就對了；手動補資料時，填 App 上看到的（分割後的）收盤價。</li>
-      <li>為什麼不直接看加權指數？回測比過：用 00631L 還原價年化 20.9%、最大回撤 28.5%；改用加權指數 2 倍走勢 19.7%、28.9%。00631L 追的是台灣 50，跟加權指數不完全一樣，所以訊號還是看 00631L 還原價最準，加權指數當參考。</li></ul>`;
+      <li>為什麼不直接看加權指數？用台美金三腳回測比過：用 00631L 還原價年化 20.9%、最大回撤 28.5%；改用加權指數 2 倍走勢 19.7%、28.9%。00631L 追的是台灣 50，跟加權指數不完全一樣，所以訊號還是看 00631L 還原價最準，加權指數當參考。</li></ul>`;
     const lo = Math.min(lv.c, lv.ma20, lv.stop) * 0.97, hi = Math.max(lv.c, lv.ma20, lv.hi60) * 1.01;
     const X = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + "%";
     meter = `<div class="meter"><b style="left:0;width:${X(lv.stop)};background:var(--neg)"></b><i style="left:${X(lv.ma20)};background:var(--us)" title="20 日線"></i><i style="left:${X(lv.stop)};background:var(--neg)" title="−15%"></i><i style="left:${X(lv.c)};background:var(--fg)" title="收盤"></i></div>
@@ -517,8 +526,11 @@ function sleeveCard(sl, C, H) {
       <li>美股夜盤、盤前盤後都不看，只看正式收盤。</li></ul>`;
     meter = `<div class="small">QQQ 收 <b class="num">${fmt(lv.c, 2)}</b>，200 日線 <b class="num">${fmt(lv.ma, 2)}</b>，差 <b class="num ${lv.gap >= 0 ? "pos" : "neg"}">${spct(lv.gap)}</b></div>`;
   } else {
-    rules = `<ul class="rules"><li><b>一直抱著</b>，不看訊號。買 <b>GLDM</b>（費用 0.10%，比 GLD 便宜）。</li>
-      <li>每月第一個交易日檢查：偏離目標 40% 超過 15%（低於 34% 或高於 46%）才調回。</li><li>需要用錢時（一月提領）優先從漲最多、超出比例的那一腳拿。</li></ul>`;
+    const lo_ = sl.w * (1 - sl.band), hi_ = sl.w * (1 + sl.band);
+    const what = { GOLD: "買 <b>GLDM</b>（費用 0.10%，比 GLD 便宜）", QQQh: "買 <b>QQQ</b> 或 <b>QQQM</b>（同一個指數，QQQM 費用較低）", T50h: "買 <b>0050</b>（金額小，用零股）" }[sl.key] || "";
+    rules = `<ul class="rules"><li><b>一直抱著</b>，不看訊號。${what}。</li>
+      <li>每月第一個交易日檢查：比例偏離目標 ${pct(sl.w, 0)} 超過 ${pct(sl.band, 0)}（低於 ${pct(lo_, 1)} 或高於 ${pct(hi_, 1)}）才調回 ${pct(sl.w, 0)}。</li><li>需要用錢時（一月提領）優先從超出比例最多的部位拿。</li></ul>`;
+    if (H && C.total > 0) { const cw = (H.v[sl.key] || 0) / C.total; meter = `<div class="small">你現在占 <b class="num">${pct(cw, 1)}</b>（目標 ${pct(sl.w, 0)}，範圍 ${pct(lo_, 1)}–${pct(hi_, 1)}）${cw < lo_ || cw > hi_ ? ' <b class="neg">超出範圍，月初要調</b>' : " ✓"}</div>`; }
   }
   const qty = toShares(sl, tgt);
   return `<div class="card sl ${sl.key}">
@@ -526,7 +538,7 @@ function sleeveCard(sl, C, H) {
     <div class="muted small">${esc(sl.name)}｜${esc(sl.acct)}${sl.manual != null ? `｜含你補的 ${sl.manual.join("、")}` : ""}</div>
     ${meter}
     <div class="small" style="margin-top:6px">${esc(sl.kind === "hold" ? "長期持有" : whyNow(sl))}</div>
-    <div class="small muted" style="margin-top:4px">資料：${dataItems(sl.key).filter(it => it.sym !== "GLD" && (it.sym !== "0050" || LS.get("ph_on", false))).map(it => { const t = issueText(it, itemIssue(it)); return `${esc(SYMN[it.sym] || it.sym)} ${esc(it.src || "—")}・到 ${esc((it.last || "—").slice(5))} ${t.length ? '<b class="neg">有缺</b>' : "✓"}`; }).join("；") || "—"}</div>
+    <div class="small muted" style="margin-top:4px">資料：${dataItems(sl.key).filter(it => it.sym !== "GLD" && !(sl.key === "TW50h" && it.sym === "0050")).map(it => { const t = issueText(it, itemIssue(it)); return `${esc(SYMN[it.sym] || it.sym)} ${esc(it.src || "—")}・到 ${esc((it.last || "—").slice(5))} ${t.length ? '<b class="neg">有缺</b>' : "✓"}`; }).join("；") || "—"}</div>
     <div style="margin-top:8px">目標部位：<b class="num">${wan(tgt)}</b>${qty ? `（約 ${fmt(qty)} 股 ${esc(P.sym)} @ ${fmt(P.p, 2)} ${P.ccy}）` : ""}</div>
     ${sl.last_change ? `<div class="muted small">上次訊號：${esc(sl.last_change.date)} ${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}</div>` : ""}
     <details><summary>進出場規則</summary>${rules}</details></div>`;
@@ -610,42 +622,34 @@ function bindJournal() {
   $("#j-restore").addEventListener("click", () => { try { const J = JSON.parse($("#j-bk").value); if (!Array.isArray(J)) throw 0; LS.set("journal", J); renderTmg(); } catch (e) { $("#j-msg").textContent = "格式不對，還原失敗"; } });
 }
 
-/* ---------------- 緊急備案：TQQQ／00631L 下市或停止交易 ---------------- */
+/* ---------------- 緊急備案：00631L／QQQ／GLDM 下市或停止交易 ---------------- */
 function emergencyCard(C) {
   const cap = C.total, fxr = fx();
   const twii = px("TWII"), qqq = px("QQQ");
-  const tw = B.sleeves.find(x => x.key === "TW50h"), tq = B.sleeves.find(x => x.key === "TQQQ200");
-  const twExp = cap * 0.35 * 2;           // 00631L 那腳「全倉」時要的台股曝險（台幣）；半倉就減半
-  const tqExp = cap * 0.25 * 3;           // TQQQ 那腳「持有」時要的那斯達克曝險（台幣）
-  const ndx = qqq ? qqq * 41 : null;                                          // 那斯達克 100 指數 ≈ QQQ × 41（約略，下單前看 App 上的實際點數）
+  const tw = B.sleeves.find(x => x.key === "TW50h");
+  const tww = tw ? tw.w : 0.37;
+  const twExp = cap * tww * 2;           // 00631L 那個部位「全倉」時要的台股曝險（台幣）；半倉就減半
   const mtx = twii ? twExp / (twii * 50) : null, tmf = twii ? twExp / (twii * 10) : null;
-  const mnq = ndx ? tqExp / (ndx * 2 * fxr) : null;
-  return `<div class="card" style="margin-top:12px"><h3>🚨 緊急備案：TQQQ 或 00631L 下市、停止交易時怎麼辦</h3>
+  return `<div class="card" style="margin-top:12px"><h3>🚨 緊急備案：00631L、QQQ 或 GLDM 下市、停止交易時怎麼辦</h3>
   <div class="small">機率很低，但先把做法寫好。原則：<b>訊號規則完全不變</b>，只是把「用什麼商品做到一樣的曝險」換掉。</div>
   <details open><summary>先了解：會怎麼發生</summary><ul class="rules small">
     <li><b>美股單日暴跌</b>：美股有熔斷，S&amp;P 500 跌 20% 就整天停止交易，所以 QQQ 一天跌超過 33%、讓 TQQQ 直接歸零的機會非常小。比較可能的是：連續大跌讓 TQQQ 淨值剩很少，發行商（ProShares）宣布<b>清算下市</b>。</li>
     <li><b>00631L</b>：台股單日漲跌停 10%（00631L 約 20%），不會一天歸零。可能的情況是規模太小或淨值太低，元大投信公告<b>終止上市</b>。</li>
     <li>ETF 下市時，錢<b>不會不見</b>：會照最後的淨值退還現金（通常公告後還有幾週可以在市場上賣）。損失的是「在低點被迫出場」，以及沒有曝險的那段時間錯過反彈。</li>
     <li>網頁沒辦法自動偵測下市公告。看到新聞、App 公告、或某天突然不能交易，就照下面做。</li></ul></details>
-  <details open><summary>TQQQ 不能用時（美股那腳 25%）</summary><ol class="rules small">
-    <li><b>先賣掉／領回 TQQQ 的錢</b>（或等清算退款），錢留在美元。</li>
-    <li><b>訊號照舊看 QQQ 200 日線</b>。空手時就放美元現金，不用做任何事。</li>
-    <li><b>要持有時，三選一</b>（目標：這腳 25% 的錢，做到約 3 倍＝資金 75% 的那斯達克曝險，約 <b>${wan(tqExp)}</b> 台幣；用的資金：${esc(C.from)}；現在訊號：${tq ? stateName(tq.state) : "—"}）：
-      <ul>
-        <li><b>A. 換成 QLD（那斯達克 2 倍，最簡單）</b>：同樣在複委託買。2 倍不夠，所以要放這腳 1.5 倍的錢（37.5% 的資金），多出來的 12.5% 從黃金或現金挪。約 ${wan(cap * 0.375)}。</li>
-        <li><b>B. 微型那斯達克期貨 MNQ（最接近 3 倍、最省錢）</b>：要開元大期貨的國外期貨帳戶。一口 ＝ 那斯達克 100 指數 × 2 美元，現在一口約 ${ndx ? `${wan(ndx * 2 * fxr)}` : "—"} 台幣。要的口數 ≈ ${wan(tqExp)} ÷ 一口價值 ≈ <b>${mnq ? fmt(mnq, 1) : "—"} 口</b>（取整數）。${mnq != null && mnq < 0.8 ? "<b>你的資金不夠一口</b>，一口會變成太大的曝險，請用 A。" : ""}帳戶裡放這腳全部 25% 的錢當保證金，用不到的就是現金，不要另外借錢。季月合約（3、6、9、12 月）到期前一週換到下一季。</li>
-        <li><b>C. 其他 3 倍那斯達克 ETF</b>：如果複委託還有別家發行的同類商品可以買，就直接換，規則不變。</li></ul></li>
-    <li>出場訊號（QQQ 跌破 200 日線）出現時：A 就賣 QLD；B 就把期貨平倉，錢留在帳戶。</li></ol></details>
-  <details open><summary>00631L 不能用時（台股那腳 35%）</summary><ol class="rules small">
+  <details><summary>QQQ 不能用時（美股 21%）</summary><ul class="rules small">
+    <li>QQQ 是全世界最大的 ETF 之一，下市機率極低。真的不能買時，換成 <b>QQQM</b>（同一家、同一個指數）或其他追蹤那斯達克 100 的 ETF，金額一樣，規則不變（長抱、月初檢查比例）。</li></ul></details>
+  <details open><summary>00631L 不能用時（台股 ${pct(tww, 0)}）</summary><ol class="rules small">
     <li><b>先賣掉／領回 00631L 的錢</b>，錢留在台幣。</li>
-    <li><b>訊號改看加權指數的 2 倍走勢</b>（上面卡片「用加權指數看」那一行的點數）：回測過，用加權指數 2 倍走勢當訊號，年化 19.7%、最大回撤 28.9%，跟原版差不多。</li>
-    <li><b>要持有時，三選一</b>（目標：這腳 35% 的錢，全倉時做到約 2 倍＝資金 70% 的台股曝險，約 <b>${wan(twExp)}</b> 台幣，半倉就一半；現在訊號：${tw ? stateName(tw.state) : "—"}）：
+    <li><b>訊號改看加權指數的 2 倍走勢</b>（上面卡片「用加權指數看」那一行的點數）：用台美金三腳回測過，改看加權指數 2 倍走勢，年化 19.7%、最大回撤 28.9%，跟原版差不多。</li>
+    <li><b>要持有時，三選一</b>（目標：這個部位 ${pct(tww, 0)} 的錢，全倉時做到約 2 倍＝資金 ${pct(tww * 2, 0)} 的台股曝險，約 <b>${wan(twExp)}</b> 台幣，半倉就一半；現在訊號：${tw ? stateName(tw.state) : "—"}）：
       <ul>
         <li><b>A. 換成其他台股 2 倍 ETF（最簡單）</b>：例如 00663L（國泰臺灣加權正2）、00675L（富邦臺灣加權正2），在同一個證券帳戶買，金額跟原本 00631L 一樣。下單前在 App 確認還在交易、成交量夠。</li>
-        <li><b>B. 小型台指期 MTX 或微型台指期 TMF</b>：要開元大期貨帳戶。小台一口 ＝ 加權指數 × 50 元（現在約 ${twii ? wan(twii * 50) : "—"}），要 ≈ <b>${mtx ? fmt(mtx, 1) : "—"} 口</b>；微台一口 ＝ 加權指數 × 10 元，要 ≈ <b>${tmf ? fmt(tmf, 0) : "—"} 口</b>（微台可以調得比較準）。${mtx != null && mtx < 1 ? "資金不到一口小台，用微台。" : ""}帳戶放這腳全部 35% 的錢當保證金，不要另外借錢。每個月第三個星期三結算，前幾天換到下個月。期貨拿不到配息，每年大約少 2～3%，是正常的。</li>
-        <li><b>C. 0050 加倍買</b>：不建議。要放 70% 的資金才有一樣的曝險，會吃掉黃金和美股那兩腳的錢。</li></ul></li>
+        <li><b>B. 小型台指期 MTX 或微型台指期 TMF</b>：要開元大期貨帳戶。小台一口 ＝ 加權指數 × 50 元（現在約 ${twii ? wan(twii * 50) : "—"}），要 ≈ <b>${mtx ? fmt(mtx, 1) : "—"} 口</b>；微台一口 ＝ 加權指數 × 10 元，要 ≈ <b>${tmf ? fmt(tmf, 0) : "—"} 口</b>（微台可以調得比較準）。${mtx != null && mtx < 1 ? "資金不到一口小台，用微台。" : ""}帳戶放這個部位全部 ${pct(tww, 0)} 的錢當保證金，不要另外借錢。每個月第三個星期三結算，前幾天換到下個月。期貨拿不到配息，每年大約少 2～3%，是正常的。</li>
+        <li><b>C. 0050 加倍買</b>：不建議。要放 ${pct(tww * 2, 0)} 的資金才有一樣的曝險，會吃掉黃金和 QQQ 的錢。</li></ul></li>
     <li>半倉、全倉、出場都照原本規則，只是改用新商品的數量（半倉＝上面口數的一半）。</li></ol></details>
   <details><summary>黃金 GLDM 不能用時</summary><ul class="rules small"><li>直接換 GLD 或 IAU（都是實體黃金 ETF，複委託可以買），金額一樣，規則不變。</li></ul></details>
+  <details><summary>0050 不能用時</summary><ul class="rules small"><li>換成 006208（富邦台 50，追同一個指數、費用更低），金額一樣。</li></ul></details>
   <div class="muted small">期貨有槓桿，<b>只放原本那一腳的錢、不要多下口數</b>，跟 ETF 的風險就一樣。口數是用今天收盤價估的，下單前用 App 上的即時點數再算一次。第一次用期貨前，先跟元大營業員確認保證金和換月方式。</div></div>`;
 }
 
@@ -659,7 +663,7 @@ function renderWd() {
   // 現在的資產：有輸入持股就用持股；否則本金 × 紙上模擬從開始日到現在的漲跌
   const H = holdings();
   let now = cap, nowFrom = "本金（還沒開始，或沒填持股）";
-  if (H && H.v.total > 0) { now = H.v.total; nowFrom = "你在「台美金三腳」頁填的持股，用最新收盤價算"; }
+  if (H && H.v.total > 0) { now = H.v.total; nowFrom = "你在「穩金組合」頁填的持股或交易紀錄，用最新收盤價算"; }
   else if (cfg.start < today()) {
     const e0 = B.eq.find(x => x[0] >= cfg.start); const e1 = B.eq[B.eq.length - 1];
     if (e0) { now = cap * e1[1] / e0[1]; nowFrom = `本金 × 紙上模擬從 ${cfg.start} 到 ${e1[0]} 的漲跌（${spct(e1[1] / e0[1] - 1)}）`; }
@@ -696,7 +700,7 @@ function renderWd() {
     <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>回頭看：平均每月賺（含已領出的錢）</th><th class="r">差的 10%</th><th class="r">中位數</th><th class="r">好的 10%</th></tr>
       ${lbRow("照最安全額領，第 10 年回看", s.safe, 10)}${lbRow("照最安全額領，第 20 年回看", s.safe, 20)}
       ${lbRow("照中位數領，第 10 年回看", s.med, 10)}</table></div></div>`;
-  let h = `<h2>提領：每月可以領多少</h2>
+  let h = `<h2>提領：穩金組合每月可以領多少</h2>
   <div class="card"><form id="wd-f" class="grid g4">
     <label class="f">本金（台幣）<input name="cap" type="number" inputmode="numeric" value="${cap}"></label>
     <label class="f">開始投入的日期<input name="start" type="date" value="${esc(cfg.start)}"></label>
@@ -709,7 +713,7 @@ function renderWd() {
     <div class="t">${started ? "今年" : "如果今年就開始領"}：${yearType[0]} → 每月 ${fmt(flexBase * k)} 元</div>
     <div>一年 <b class="num">${fmt(flexBase * k * 12)}</b> 元（一月一次領出）。判斷依據：現在資產 ${wan(now)} ÷ 本金 ${wan(cap)} ＝ <b>${fmt(ratio, 2)} 倍</b>；去年（${+today().slice(0, 4) - 1}）報酬 <b>${spct(ly)}</b>。</div>
     <div class="small" style="margin-top:4px">規則：≥ 1.3 倍且去年 ≥ +20% → 1.5 倍；≥ 1 倍且去年沒虧 → 1 倍；低於本金或去年虧 → 0.5 倍；低於 0.8 倍 → 停領。基本額 ${fmt(flexBase)} ＝ 本金 × ${pct(FL.base, 3)}。
-    不用這個規則的話，固定最安全額是每月 <b>${fmt(base)}</b>。${H ? "" : "（現在資產是估的；到「台美金三腳」頁填持股會更準）"}</div></div>`;
+    不用這個規則的話，固定最安全額是每月 <b>${fmt(base)}</b>。${H ? "" : "（現在資產是估的；到「穩金組合」頁填持股會更準）"}</div></div>`;
   // 這個月的提醒
   h += `<div class="banner ${started ? pick.cls : "info"} big" style="margin-top:12px">
     <div class="t">${started ? `這個月建議領：${fmt(pick.v)} 元（${esc(pick.lab)}）` : `還在累積期：再 ${cfg.delay - months} 個月開始領（${esc(addMonths(cfg.start, cfg.delay))} 起）`}</div>
@@ -719,6 +723,16 @@ function renderWd() {
       <span>${o.id === pick.id ? "●" : "○"}</span><span class="chip ${o.cls === "bad" ? "flat" : o.cls === "warn" ? "half" : "long"}">${esc(o.lab)}</span><span class="sp"></span>
       <span style="text-align:right"><b class="num" style="font-size:18px">${fmt(o.v)}</b><span class="muted small"> /月</span><br><span class="muted small num">一年 ${fmt(o.v * 12)}</span></span>
       <div class="small muted" style="flex-basis:100%">${esc(o.note)}</div></div>`).join("")}</div><div class="muted small">綠色＝安全範圍、黃色＝要看情況、紅色＝高風險。某個月要多花，就看看會落在哪一格，心裡有數就好；長期平均最好不要超過「固定最安全額」。</div></div>`;
+  // 一眼看懂：四種情況
+  const nw = W.nw20, nw10 = W.nw10;
+  h += `<div class="card" style="margin-top:12px"><h3>一眼看懂：${wan(cap)} 放進穩金組合，每月可以領多少</h3><div class="tw"><table class="tbl">
+    <tr><th>情況</th><th class="r">最安全每月</th><th class="r">中位數每月（高風險上限）</th></tr>
+    <tr><td>第 1 年就開始領</td><td class="r num pos"><b>${fmt(cap * scen[0].safe.w)}</b></td><td class="r num">${fmt(cap * scen[0].uni.med)}</td></tr>
+    <tr><td>第 1 年不領，第 2 年年初才開始領</td><td class="r num pos"><b>${fmt(cap * scen[12].safe.w)}</b></td><td class="r num">${fmt(cap * scen[12].uni.med)}</td></tr>
+    <tr><td>前 5 年不領，第 6 年才開始領</td><td class="r num pos"><b>${fmt(cap * scen[60].safe.w)}</b></td><td class="r num">${fmt(cap * scen[60].uni.med)}</td></tr>
+    <tr><td>都不領：前 10 年平均每月賺</td><td class="r num" colspan="2">中位數 <b>${fmt(cap * nw10.med)}</b>（差的 10% ${fmt(cap * nw10.p10)}、好的 10% ${fmt(cap * nw10.p90)}）</td></tr>
+    <tr><td>都不領：20 年平均每月賺</td><td class="r num" colspan="2">中位數 <b>${fmt(cap * nw.med)}</b>（差的 10% ${fmt(cap * nw.p10)}、好的 10% ${fmt(cap * nw.p90)}）</td></tr></table></div>
+    <div class="muted small">「最安全」＝2000 個平行宇宙裡，照這個金額每月領 20 年，至少 90% 的宇宙最後還保本、領光的不超過 1%。晚點開始領，本金先長大，所以能領比較多。${STAT.wd_B ? `對照台美金三腳：最安全每月 ${fmt(cap * STAT.wd_B.scen[0].safe.w)}／${fmt(cap * STAT.wd_B.scen[1].safe.w)}／${fmt(cap * STAT.wd_B.scen[2].safe.w)}（同樣三種情況，洗牌法）。` : ""}</div></div>`;
   // 三種情境
   h += `<h3 style="margin-top:16px">${wan(cap)} 本金的三種情境（20 年、2000 個平行宇宙）</h3><div class="grid g3">
     ${scenCard("馬上開始領", scen[0])}${scenCard("第 1 年不領，第 2 年年初開始領", scen[12])}${scenCard("前 5 年不領，第 6 年開始領", scen[60])}</div>
@@ -726,7 +740,8 @@ function renderWd() {
       <li><b>最安全</b>＝2000 個平行宇宙裡，至少 90% 的宇宙 20 年後還有本金、而且領光的不超過 1%。</li>
       <li><b>中位數</b>＝每個宇宙「能領多少還保本」排起來的中間值：一半的宇宙領得到，另一半會不夠。只能當「運氣普通」的參考。</li>
       <li><b>回頭看平均每月賺</b>＝（那一年的資產 − 本金 ＋ 已經領出來的錢）÷ 月數。</li>
-      <li>平行宇宙＝把台美金三腳 20 年的真實月報酬，一段一段（平均 12 個月）打散重組成 2000 種未來。</li></ul>
+      <li>平行宇宙＝把穩金組合 20 年（2006–2026）的回測月報酬，一段一段（平均 12 個月，長度隨機）打散重組成 2000 種未來（洗牌法，Politis-Romano stationary bootstrap）。</li>
+      <li>穩金組合過去 20 年的報酬比台美金三腳低一點，所以照歷史洗牌算，安全額略低（約少 1 成）；但在「造價法」（未來比過去差）的測試裡，穩金組合賠錢機率比台美金三腳低很多。</li></ul>
     <details class="card" style="margin-top:8px"><summary>公式和計算細節（用 ${wan(cap)} 代入）</summary><ol class="rules small">
       <li><b>最安全每月</b> ＝ 本金 × 安全比例。安全比例是用二分法在 2000 個宇宙裡試出來的：馬上領 ${pct(scen[0].safe.w, 3)}、第 2 年起 ${pct(scen[12].safe.w, 3)}、第 6 年起 ${pct(scen[60].safe.w, 3)}。<br>例：${wan(cap)} × ${pct(S.safe.w, 3)} ＝ <b>${fmt(cap * S.safe.w)}</b>。</li>
       <li><b>中位數每月</b> ＝ 本金 × 中位比例（每個宇宙各自能領多少，取中間值）：馬上領 ${pct(scen[0].uni.med, 3)}、第 2 年起 ${pct(scen[12].uni.med, 3)}、第 6 年起 ${pct(scen[60].uni.med, 3)}。</li>
@@ -751,18 +766,18 @@ function renderWd() {
       <tr${k === 0.5 ? ' style="background:var(--chip)"' : ""}><td>資產低於本金，或去年虧錢（壞年）</td><td class="r num">${fmt(flexBase * 0.5)}（一半）</td></tr>
       <tr${k === 0 ? ' style="background:var(--chip)"' : ""}><td>資產低於本金 80%</td><td class="r num">0（停領，用預備金）</td></tr></table></div>
     <div class="small" style="margin-top:6px">灰底是今年的情況（${esc(why)}；去年報酬 ${spct(ly)}）。平行宇宙結果：開始領之後到第 20 年，平均每月領到中位數 <b>${fmt(cap * FL.avg_med)}</b>、差的 10% 也有 ${fmt(cap * FL.avg_p10)}；${pct(FL.keep, 0)} 的宇宙 20 年後還保本；最差的 10% 宇宙會遇到 ${fmt(FL.stop_p90)} 年停領。</div>
-    <div class="muted small">適合有其他收入、壞年可以少花的人；每月一定要這筆錢的人用固定額。台美金三腳一年報酬：差的 10% ${spct(W.yr.p10)}、中位數 ${spct(W.yr.med)}、好的 10% ${spct(W.yr.p90)}，大約每 6 年有 1 年虧錢。</div></div>`;
+    <div class="muted small">適合有其他收入、壞年可以少花的人；每月一定要這筆錢的人用固定額。穩金組合一年報酬：差的 10% ${spct(W.yr.p10)}、中位數 ${spct(W.yr.med)}、好的 10% ${spct(W.yr.p90)}，大約每 ${fmt(1 / Math.max(W.yr.neg, 0.01), 0)} 年有 1 年虧錢。</div></div>`;
   // 教學
   const sls = sleevesNow(); const oo = orders(sls, now, H);
   const over = H ? oo.filter(o => !o.ph && o.cur != null).sort((a, b) => (b.cur - b.tgt) - (a.cur - a.tgt)) : [];
   h += `<div class="card" style="margin-top:12px"><h3>怎麼領（每年一月做一次）</h3><ol class="rules">
     <li><b>決定今年領多少</b>：一月第一個交易日（剛好也是月初調比例的日子），用上面的表選一種領法，今年金額＝每月 × 12。</li>
-    <li><b>先拿現金</b>：空手那幾腳的現金（台幣或美元）可以直接拿，不用賣股票。</li>
-    <li><b>不夠再賣，從超出目標最多的那一腳賣</b>：看「台美金三腳」頁的表，哪一腳比目標多就先賣那一腳；都差不多就照比例（00631L 35%、TQQQ 25%、黃金 40%）。${over.length ? `<br>你現在超出最多的是 <b>${esc(SHORT[over[0].sl.key])}</b>（${over[0].cur - over[0].tgt >= 0 ? "多" : "少"} ${wan(Math.abs(over[0].cur - over[0].tgt))}）。` : ""}</li>
-    <li><b>賣完照剩下的總資產把三腳調回比例</b>，跟月初調整一起做，一次做完省手續費。</li>
+    <li><b>先拿現金</b>：00631L 空手或半倉時留著的台幣現金可以直接拿，不用賣股票。</li>
+    <li><b>不夠再賣，從超出目標最多的那個部位賣</b>：看「穩金組合」頁的表，哪個部位比目標多就先賣它；都差不多就照比例（00631L 37%、黃金 37%、QQQ 21%、0050 5%）。${over.length ? `<br>你現在超出最多的是 <b>${esc(SHORT[over[0].sl.key])}</b>（${over[0].cur - over[0].tgt >= 0 ? "多" : "少"} ${wan(Math.abs(over[0].cur - over[0].tgt))}）。` : ""}</li>
+    <li><b>賣完照剩下的總資產把四個部位調回比例</b>，跟月初調整一起做，一次做完省手續費。</li>
     <li>領出來的錢放<b>台幣活存或定存</b>，每個月轉一次給自己。這樣盤中大跌也不影響這一年的生活費。</li>
     <li><b>另外放 6–12 個月生活費的預備金</b>，壞年停領或少領時用。</li>
-    <li>美元那兩腳（TQQQ、GLDM）賣掉後是美元，在元大複委託「換匯」換回台幣再轉出。</li>
+    <li>美元的兩個部位（GLDM、QQQ）賣掉後是美元，在元大複委託「換匯」換回台幣再轉出。</li>
     <li>一年中間臨時要用錢：先用預備金，不要為了一筆小錢在年中賣股票。</li></ol></div>`;
   el.innerHTML = h;
   $("#wd-f").addEventListener("change", () => { const f = new FormData($("#wd-f")); LS.set("wd", { ...cfg, cap: +f.get("cap"), start: f.get("start") || today(), delay: +f.get("delay") }); renderWd(); });
@@ -794,7 +809,7 @@ function runW(Z, N, M, cap, W, delay, months) {
 }
 function qtl(a, p) { const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.round(p / 100 * (s.length - 1))))]; }
 function calcRun(o) {
-  const R = STAT.bm.nc_B; const M = 240;
+  const R = STAT.bm.nc_J || STAT.bm.nc_B; const M = 240;
   const Z = makeUni(R, o.N, M, o.blk, 1);
   // 1) 最安全：二分搜尋，找「保本機率 ≥ 門檻、領光 ≤ 上限」的最大每月金額
   let lo = 0, hi = o.cap * 0.1;
@@ -820,7 +835,7 @@ function calcRun(o) {
 function calcCard() {
   const c = Object.assign({ cap: 5_000_000, delay: 60, yrs: 10, W: "", N: 2000, blk: 12, keepP: 90, ruinP: 1 }, LS.get("calc", {}));
   return `<div class="card" style="margin-top:12px" id="calc-card"><h3>自己帶數字算（在你的手機／電腦上跑平行宇宙）</h3>
-    <div class="muted small">用台美金三腳 20 年（${STAT.bm.nc_B.length} 個月）的真實月報酬，照下面的設定重組出平行宇宙，算法跟上面的表一樣。改數字後按「計算」，大約 1–5 秒。</div>
+    <div class="muted small">用穩金組合 20 年（${(STAT.bm.nc_J || STAT.bm.nc_B).length} 個月）的回測月報酬，照下面的設定重組出平行宇宙，算法跟上面的表一樣。改數字後按「計算」，大約 1–5 秒。</div>
     <form id="calc-f" class="grid g4" style="margin-top:8px">
       <label class="f">本金<input name="cap" type="number" value="${c.cap}"></label>
       <label class="f">第幾個月開始領（0＝馬上）<input name="delay" type="number" min="0" max="120" value="${c.delay}"></label>
@@ -851,7 +866,7 @@ function bindCalc() {
         <div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>第 ${o.yrs} 年回頭看：平均每月賺（含已領）</th><th class="r">差的 10%</th><th class="r">中位數</th><th class="r">好的 10%</th></tr>
           ${lbRow("照最安全額領", r.lbSafe)}${lbRow("照中位數領", r.lbMed)}${r.mine ? lbRow(`照你想領的 ${fmt(o.W)}`, r.mine.lb) : ""}${lbRow("都不領", r.nw)}</table></div>
         <details open><summary>計算細節（公式）</summary><ol class="rules small">
-          <li><b>平行宇宙</b>：從 ${STAT.bm.nc_B.length} 個月的真實月報酬裡隨機挑一個月開始，接著照順序往下取；每個月有 1/${o.blk} 的機率跳到另一個隨機月份。重複 240 個月（20 年），做 ${o.N} 次。</li>
+          <li><b>平行宇宙</b>：從 ${(STAT.bm.nc_J || STAT.bm.nc_B).length} 個月的回測月報酬裡隨機挑一個月開始，接著照順序往下取；每個月有 1/${o.blk} 的機率跳到另一個隨機月份。重複 240 個月（20 年），做 ${o.N} 次。</li>
           <li><b>每個月</b>：資產 ＝ 上月資產 ×（1 ＋ 當月報酬）；第 ${o.delay + 1} 個月起再減掉每月提領額。資產 ≤ 0 就算「領光」。</li>
           <li><b>最安全每月</b>：用二分法試不同金額，找出「第 20 年底資產 ≥ 本金的宇宙 ≥ ${pct(o.keepP, 0)}、領光的宇宙 ≤ ${pct(o.ruinP, 1)}」的最大金額 ＝ <b>${fmt(r.safe)}</b>。</li>
           <li><b>中位數每月</b>：每個宇宙各自找出「領到第 20 年還保本」的最大金額，${o.N} 個金額排好取中間那個 ＝ <b>${fmt(r.med)}</b>（一半宇宙撐得住、一半撐不住）。</li>
@@ -866,19 +881,19 @@ function bindCalc() {
 function renderObs() {
   const el = $("#p-obs");
   const P = STAT.pools;
-  const sel = LS.get("obs_sel", ["nc_B", "rb4", "nc_E"]);
-  const live = Object.fromEntries(LIVE.combos.map(c => ["nc_" + c.key, c]));
-  const grp = { main: "原本的主力（含幣）", bk: "備用觀察區 第一組（含幣）", nc: "備用觀察區 第二組（只用元大）" };
+  const sel = LS.get("obs_sel2", ["jg", "nc_B", "rb4", "ref_0050"]);
+  const live = Object.fromEntries(LIVE.combos.map(c => [c.key === "J" ? "jg" : "nc_" + c.key, c]));
+  const grp = { core: "主軸", main: "原本的主力（含幣）", bk: "備用觀察區 第一組（含幣）", nc: "備用觀察區 第二組（只用元大）", ref: "對照：長抱 ETF（股息再投入）" };
   let h = `<h2>觀察區</h2>
    ${obsCard()}
    <div class="banner info small">第一組（含幣）只顯示 20 年回測，沒有每天追蹤。</div>
    <div class="card"><h3>20 年累積（log 尺度，每 1 元）</h3><div class="row small" id="obs-pick" style="margin-bottom:6px">${P.map(p => `<label><input type="checkbox" value="${p.key}" ${sel.includes(p.key) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}</div><div class="chart" style="height:320px"><canvas id="c-obs"></canvas></div></div>`;
-  for (const g of ["nc", "main", "bk"]) {
+  for (const g of ["core", "nc", "main", "bk", "ref"]) {
     h += `<h3 style="margin-top:18px">${grp[g]}</h3><div class="grid g3">` + P.filter(p => p.grp === g).map(p => {
         const s = p.stats.full, u = p.uni, L = live[p.key];
         const now = L && !L.error ? L.sleeves.map(x => `<div class="row small"><span>${esc(x.name.split("（")[0])}</span><span class="sp"></span><span class="chip ${stateCls(x.state)}">${stateName(x.state)}</span></div>`).join("") : (OBS && OBS.pools[p.key] ? `<div class="small">每天紙上追蹤：${esc(OBS.from)} 起 <b class="num ${OBS.pools[p.key].eq.at(-1) >= 1 ? "pos" : "neg"}">${spct(OBS.pools[p.key].eq.at(-1) - 1)}</b>（看上面的比較圖）</div>` : `<div class="muted small">${p.crypto ? "含幣策略：只有 20 年回測，沒有每天追蹤" : "—"}</div>`);
         const kv = (l, v) => `<div><div class="muted small">${l}</div><b class="num">${v}</b></div>`;
-        return `<div class="card${p.key === "nc_B" ? " sl GOLD" : ""}"><div class="row"><h3 style="margin:0">${esc(p.name)}</h3>${p.key === "nc_B" ? `<span class="chip long">主角</span>` : ""}</div><div class="muted small">${esc(p.desc)}</div>
+        return `<div class="card${p.key === "jg" ? " sl GOLD" : ""}"><div class="row"><h3 style="margin:0">${esc(p.name)}</h3>${p.key === "jg" ? `<span class="chip long">主角</span>` : ""}</div><div class="muted small">${esc(p.desc)}</div>
           <div class="grid" style="grid-template-columns:repeat(3,1fr);margin:8px 0;gap:6px">${kv("年化 20 年", pct(s.cagr))}${kv("最大回撤", pct(s.mdd))}${kv("2017 起", pct(p.stats.c17 && p.stats.c17.cagr))}${kv("宇宙中位數", u ? fmt(u.med, 0) + " 倍" : "—")}${kv("宇宙最差 5%", u ? fmt(u.p5, 0) + " 倍" : "—")}${kv("碰到 45% 回撤", u ? pct(u.stop, 1) : "—")}</div>
           ${L && !L.error ? `<div class="muted small">現在（紙上，${esc(L.end)}）：年化 ${pct(L.cagr)}、回撤 ${pct(-L.dd)}</div>` : ""}${now}
           <details><summary>逐年報酬、近 5 年</summary>
@@ -890,9 +905,9 @@ function renderObs() {
   h += `<div class="muted small" style="margin-top:8px">回測期間 ${esc(STAT.start)}～${esc(STAT.end)}。第二組「現在」欄是用真實收盤價每天算的訊號（紙上），不會下單。</div>`;
   el.innerHTML = h;
   const draw = () => {
-    const ks = [...el.querySelectorAll("#obs-pick input:checked")].map(i => i.value); LS.set("obs_sel", ks);
+    const ks = [...el.querySelectorAll("#obs-pick input:checked")].map(i => i.value); LS.set("obs_sel2", ks);
     const pal = ["--gold", "--us", "--tw", "--pos", "--muted", "--fg"];
-    lineChart("c-obs", ks.map((k, i) => { const p = P.find(x => x.key === k); return { label: p.name, data: p.eq.map((v, j) => ({ x: STAT.months[j], y: v })), color: cssVar(pal[i % pal.length]) }; }), true);
+    lineChart("c-obs", ks.map((k, i) => { const p = P.find(x => x.key === k); return { label: p.name, data: p.eq.map((v, j) => ({ x: STAT.months[j], y: v })).filter(d => d.y != null), color: cssVar(pal[i % pal.length]) }; }), true);
   };
   el.querySelectorAll("#obs-pick input").forEach(i => i.addEventListener("change", draw));
   if (OBS) lineChart("c-obs-live", Object.entries(OBS.pools).map(([k, p], i) => ({ label: p.name, data: p.d.map((d, j) => ({ x: d, y: p.eq[j] })), color: cssVar(["--us", "--tw", "--gold"][i % 3]) })), false);
@@ -929,16 +944,16 @@ function renderHelp() {
   <div class="grid g2">
   <div class="card"><h3>每天怎麼用（手動交易）</h3><ol class="rules">
     <li><b>台股收盤後（14:30 以後）</b>打開總覽：有紅色大橫幅＝00631L 有訊號，<b>下一個台股交易日開盤</b>照上面寫的股數下單。</li>
-    <li><b>早上起床（美股收盤後）</b>再看一次：TQQQ 的訊號看 QQQ 的正式收盤，<b>當天晚上美股開盤</b>下單（元大複委託可以預約）。</li>
+    <li>穩金組合只有 00631L 有訊號；黃金、QQQ、0050 長抱，不用每天看。</li>
     <li>下完單按「我已經下單了」，橫幅會變藍色。</li>
     <li>黃色「接近訊號」只是提醒，不用動。</li>
-    <li><b>每月第一個交易日</b>：看「台美金三腳」頁的表，只有超過門檻的才調。</li>
+    <li><b>每月第一個交易日</b>：看「穩金組合」頁的表，只有超過門檻的才調。</li>
     <li><b>每年一月</b>：到「提領」頁照步驟領一整年的錢。</li></ol>
     <div class="muted small">美股 23 小時交易、盤前盤後的價格都不用管，訊號只用正式收盤價。</div></div>
   <div class="card"><h3>資料從哪裡來</h3><ul class="rules small">
     <li>GitHub Actions 每天自動跑：台灣時間 14:40、15:40（台股收盤後）、早上 5:30、6:30、9:30（美股收盤後，9:30 是補抓）。GitHub 的排程常會晚 1–2 小時。</li>
-    <li>每一支至少 3 個來源：美股 Yahoo → Stooq → Nasdaq → FinMind → CNBC；台股 Yahoo → 證交所 → FinMind → 證交所即時；加權指數 Yahoo → 證交所 → FinMind；匯率 Yahoo → Stooq → FinMind → 台銀 → 兩個匯率 API。幣價（觀察區）：幣安 API → 幣安檔案庫 → OKX → Coinbase。全部都抓不到才沿用上次的價格，並在總覽和台美金三腳頁顯示黃色警告。</li>
-    <li>如果警告一直在：到元大 App 看收盤價，填在「台美金三腳」頁最下面，網頁會幫你重算。</li></ul>
+    <li>每一支至少 3 個來源：美股 Yahoo → Stooq → Nasdaq → FinMind → CNBC；台股 Yahoo → 證交所 → FinMind → 證交所即時；加權指數 Yahoo → 證交所 → FinMind；匯率 Yahoo → Stooq → FinMind → 台銀 → 兩個匯率 API。幣價（觀察區）：幣安 API → 幣安檔案庫 → OKX → Coinbase。全部都抓不到才沿用上次的價格，並在總覽和穩金組合頁顯示黃色警告。</li>
+    <li>如果警告一直在：到元大 App 看收盤價，填在「穩金組合」頁最下面，網頁會幫你重算。</li></ul>
     ${LIVE.health ? `<div class="small" style="margin:6px 0"><b>每個來源現在還活著嗎</b>（每次更新都會測一下）：<div class="row" style="gap:4px 8px;margin-top:4px">${Object.entries(LIVE.health).map(([k, v]) => `<span class="chip ${v.ok ? "long" : "flat"}">${v.ok ? "✓" : "✗"} ${esc(k)}</span>`).join("")}</div><div class="muted">✗ 只代表那個來源這次不通；只要同一支資料還有別的來源是 ✓，就不影響。</div></div>` : ""}
     <div class="tw"><table class="tbl small"><tr><th>代號</th><th>最後日期</th><th>來源</th></tr>${Object.entries(s).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${esc(v.last || "—")}</td><td>${v.ok ? esc(v.src) : `<span class="neg">沒抓到</span>`}</td></tr>`).join("")}</table></div></div>
   <div class="card"><h3>手機通知（Telegram，可選）</h3><div class="small">有新訊號、接近訊號、資料抓不到、月初、一月領錢時，自動傳 Telegram 給你（同一件事只傳一次）。目前狀態：${LIVE.tg ? "<b class='pos'>已開啟</b>" : "<b>還沒設定</b>"}。設定一次就好：</div><ol class="rules small">
@@ -954,8 +969,45 @@ function renderHelp() {
     <li>密碼頁只是擋路人：這個網站放在公開的 GitHub，懂程式的人還是看得到價格資料和程式碼（裡面沒有你的帳號、持股或金額）。</li>
     <li>你輸入的持股、本金、提領設定只存在<b>這台裝置的瀏覽器</b>裡，換手機要重填。</li>
     <li>不要在這裡輸入帳號、密碼或身分證字號。</li></ul></div>
-  <div class="card"><h3>這個組合的來源</h3><div class="small">20 年回測（2006–2026）：年化 ${pct(0.209)}、最大回撤 ${pct(0.2846)}、夏普 1.01；2000 個平行宇宙最常見的結果是 20 年 38 倍、最差 5% 是 10 倍，碰到 45% 回撤的機率 3%。這是過去的資料重組，不保證未來。</div></div>
+  <div class="card"><h3>這個組合的來源</h3><div class="small">穩金組合＝台美金三腳把「TQQQ 趨勢」換成「QQQ 長抱」，再加一點 0050。20 年回測（2006–2026）：年化 ${pct(pool("jg").stats.full.cagr)}、最大回撤 ${pct(pool("jg").stats.full.mdd)}、夏普 ${fmt(pool("jg").stats.full.sharpe, 2)}。
+    兩種平行宇宙測試（10 年）：洗牌法（重排真實歷史）賠錢機率約 0%；造價法（隨機產生價格、未來報酬可能比過去差）賠錢機率約 13%，台美金三腳約 34%。代價是：如果未來跟過去一樣好，台美金三腳每年多賺約 3 個百分點。這些都是回測和模擬，不保證未來。</div></div>
   </div>`;
+}
+
+/* ---------------- 累積獲利比較（20 年回測 ＋ 之後每天收盤自動接上） ---------------- */
+function pool(k) { return (STAT.pools || []).find(p => p.key === k); }
+const CMP = [["jg", "穩金組合", "--gold"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"]];
+function liveDaily(k) {                     // 回測結束之後的每日價值（同一個商品／組合的紙上模擬或還原價）
+  if (k === "jg") return B && !B.error ? B.eq : null;
+  if (k === "nc_B") return TMG && !TMG.error ? TMG.eq : null;
+  if (k === "rb4") return OBS && OBS.pools.rb4 ? OBS.pools.rb4.d.map((d, i) => [d, OBS.pools.rb4.eq[i]]) : null;
+  const b = LIVE.bench && LIVE.bench[k.replace("ref_", "")]; return b || null;
+}
+function cmpSeries(k) {
+  const p = pool(k); if (!p) return null;
+  const pts = p.eq.map((v, j) => ({ x: STAT.months[j], y: v })).filter(d => d.y != null);
+  const L = liveDaily(k); let last = STAT.end, ext = 0;
+  if (L && L.length && pts.length) {
+    const base = [...L].reverse().find(x => x[0] <= STAT.end);
+    if (base) {
+      const end = pts[pts.length - 1].y; const byM = new Map();
+      for (const [d, v] of L) if (d > STAT.end) byM.set(d.slice(0, 7), [d, v]);
+      for (const [m, [d, v]] of byM) { const y = end * v / base[1]; const i = pts.findIndex(q => q.x === m); if (i >= 0) pts[i].y = y; else pts.push({ x: m, y }); last = d; ext++; }
+    }
+  }
+  return { p, pts, last, ext };
+}
+function compareCard(id) {
+  const rows = CMP.map(([k, n]) => { const r = cmpSeries(k); if (!r) return ""; const s = r.p.stats.full; const v = r.pts[r.pts.length - 1].y;
+    const ys = r.p.years.slice(-3).map(y => `${y[0]} <span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>`).join("、");
+    return `<tr${k === "jg" ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b></td><td class="r num">${pct(s.cagr)}</td><td class="r num">${pct(s.mdd)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${fmt(v, 1)} 倍</td><td class="num small">${esc(r.last)}${r.ext ? "" : ' <span class="neg">（沒接上）</span>'}</td><td class="small num">${ys}</td></tr>`; }).join("");
+  return `<div class="card" style="margin-top:12px"><div class="row"><h3 style="margin:0">累積獲利比較（每 1 元，log 尺度）</h3><span class="sp"></span><span class="muted small">2006 年起回測，${esc(STAT.end)} 之後每天收盤自動接上</span></div>
+    <div class="chart" style="height:320px"><canvas id="c-cmp-${id}"></canvas></div>
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>組合</th><th class="r">20 年年化</th><th class="r">最大回撤</th><th class="r">夏普</th><th class="r">累積</th><th>最新到</th><th>近 3 年</th></tr>${rows}</table></div>
+    <div class="muted small">穩金、台美金三腳：${esc(STAT.end)} 之後接「紙上模擬」（每天收盤自動算）；RB-4：接觀察區的每日紙上追蹤（要設定 RB_KEY）；0050、0056：接還原價（含配息）。0056 是 2007 年底才上市，從那時開始畫。穩金組合的回測用的是簡化算法，同一套算法算台美金三腳會少約 1 個百分點，所以兩條線的差距大致可信。</div></div>`;
+}
+function drawCompare(id) {
+  lineChart("c-cmp-" + id, CMP.map(([k, n, c]) => { const r = cmpSeries(k); return r ? { label: n, data: r.pts, color: cssVar(c) } : null; }).filter(Boolean), true);
 }
 
 /* ---------------- 圖 ---------------- */

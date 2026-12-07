@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""台美金三腳控制台：每天收盤後抓價格 → 算訊號、紙上模擬 → 寫 tmg/data/live.json
+"""穩金組合控制台（也追蹤台美金三腳）：每天收盤後抓價格 → 算訊號、紙上模擬 → 寫 tmg/data/live.json
 
 資料來源（依序嘗試，抓不到就用上次存的資料並在網頁上提醒）：
   1. Yahoo Finance（query1 → query2）
@@ -21,6 +21,7 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 13_0) AppleWebKit/53
 SYMS = {  # 代號: (Yahoo, Stooq, 證交所, 市場)
     "00631L": ("00631L.TW", None, "00631L", "TW"),
     "0050": ("0050.TW", None, "0050", "TW"),
+    "0056": ("0056.TW", None, "0056", "TW"),   # 比較圖用
     "TWII": ("^TWII", None, None, "TW"),
     "QQQ": ("QQQ", "qqq.us", None, "US"),
     "TQQQ": ("TQQQ", "tqqq.us", None, "US"),
@@ -40,9 +41,12 @@ PART = {
     "TQQQ200": {"name": "TQQQ 趨勢（QQQ 200 日線）", "kind": "trend", "sig": "QQQ", "n": 200, "asset": "TQQQ", "trade": "TQQQ", "ccy": "USD", "cost": 0.003, "band": 0.10, "acct": "元大複委託"},
     "TQQQ150": {"name": "TQQQ 趨勢（QQQ 150 日線）", "kind": "trend", "sig": "QQQ", "n": 150, "asset": "TQQQ", "trade": "TQQQ", "ccy": "USD", "cost": 0.003, "band": 0.10, "acct": "元大複委託"},
     "SOXL": {"name": "SOXL 趨勢（SOXX 200 日線）", "kind": "trend", "sig": "SOXX", "n": 200, "asset": "SOXL", "trade": "SOXL", "ccy": "USD", "cost": 0.003, "band": 0.10, "acct": "元大複委託"},
+    "QQQh": {"name": "QQQ 長抱", "kind": "hold", "asset": "QQQ", "trade": "QQQ", "ccy": "USD", "cost": 0.003, "band": 0.15, "acct": "元大複委託"},
+    "T50h": {"name": "0050 長抱", "kind": "hold", "asset": "0050", "trade": "0050", "ccy": "TWD", "cost": 0.003, "band": 0.15, "acct": "元大證券（台股）"},
     "GOLD": {"name": "黃金 長抱", "kind": "hold", "asset": "GLD", "trade": "GLDM", "ccy": "USD", "cost": 0.003, "band": 0.15, "acct": "元大複委託"},
 }
 COMBOS = [
+    ("J", "穩金組合", "00631L 回撤出場 37／黃金 37／QQQ 長抱 21／0050 長抱 5", {"TW50h": .37, "GOLD": .37, "QQQh": .21, "T50h": .05}),
     ("B", "台美金三腳", "00631L 回撤出場 35／TQQQ 趨勢 25／黃金 40", {"TW50h": .35, "TQQQ200": .25, "GOLD": .40}),
     ("E", "四平八穩加槓", "00631L 回撤出場 31／台指期 2 倍趨勢 25／TQQQ 趨勢 19／黃金 50（總曝險 125%）", {"TW50h": .3125, "TXF": .25, "TQQQ200": .1875, "GOLD": .50}),
     ("A", "台美科技金", "00631L 回撤出場 30／TQQQ 趨勢 20／黃金 35／SOXL 趨勢 15", {"TW50h": .30, "TQQQ150": .20, "GOLD": .35, "SOXL": .15}),
@@ -558,7 +562,7 @@ def crypto_check():
 
 SITE = "https://venus52mom-lab.github.io/News-learn/tmg/"
 NOTIFIED = os.path.join(DATA, "notified.json")
-SHORT = {"TW50h": "00631L", "TQQQ200": "TQQQ", "GOLD": "黃金 GLDM"}
+SHORT = {"TW50h": "00631L", "TQQQ200": "TQQQ", "GOLD": "黃金 GLDM", "QQQh": "QQQ", "T50h": "0050"}
 STN = {1.0: "持有", 0.5: "半倉", 0.0: "空手"}
 
 
@@ -586,11 +590,11 @@ def telegram(msgs):
 
 
 def alerts(out):
-    b = next((c for c in out["combos"] if c.get("key") == "B" and not c.get("error")), None)
+    b = next((c for c in out["combos"] if c.get("key") == "J" and not c.get("error")), None)
     msgs = []
     today = datetime.now(TW).date()
     if not b:
-        return [(f"err:{today}", "⚠ 台美金三腳今天算不出來（資料不足），請到元大 App 自己看收盤價。")]
+        return [(f"err:{today}", "⚠ 穩金組合今天算不出來（資料不足），請到元大 App 自己看收盤價。")]
     for sl in b["sleeves"]:
         lc, lv = sl.get("last_change"), sl["lv"]
         if sl["kind"] != "hold" and lc and lc["date"] == sl["sig_date"]:
@@ -598,7 +602,7 @@ def alerts(out):
             to = lc["to"]
             act = "全部賣出" if to == 0 else ("買進（全倉）" if to == 1 and lc["from"] == 0 else ("買進一半" if lc["from"] == 0 else ("賣掉一半" if to == 0.5 else "加碼到全倉")))
             msgs.append((f"sig:{sl['key']}:{lc['date']}:{to}",
-                         f"🔔 台美金三腳訊號：{SHORT[sl['key']]} {STN[lc['from']]} → {STN[to]}\n{lc['date']} 收盤：{sl['why']}\n👉 {when}：{act} {sl['trade']}（金額看控制台總覽）"))
+                         f"🔔 穩金組合訊號：{SHORT[sl['key']]} {STN[lc['from']]} → {STN[to]}\n{lc['date']} 收盤：{sl['why']}\n👉 {when}：{act} {sl['trade']}（金額看控制台總覽）"))
         if sl["kind"] == "trend" and abs(lv["gap"]) < 0.02:
             msgs.append((f"near:{sl['key']}:{sl['sig_date']}", f"⏳ 接近訊號：QQQ 收 {lv['c']:,.2f}，200 日線 {lv['ma']:,.2f}（{lv['gap'] * 100:+.1f}%）。"))
         if sl["kind"] == "tw50":
@@ -606,24 +610,24 @@ def alerts(out):
             if (e == 0.5 and lv["gap20"] < 0.02) or (e == 0 and lv["gap20"] > -0.02) or (e == 1 and lv["dd"] < -0.12):
                 msgs.append((f"near:{sl['key']}:{sl['sig_date']}", f"⏳ 接近訊號：00631L 收 {lv['c']:,.2f}，20 日線 {lv['ma20']:,.2f}（{lv['gap20'] * 100:+.1f}%），離 60 日高 {lv['dd'] * 100:+.1f}%。"))
     bad = []
-    for k in ("00631L", "QQQ", "TQQQ", "GLDM", "FX"):
+    for k in ("00631L", "QQQ", "GLDM", "0050", "FX"):
         st = out["status"].get(k) or {}
         if not st.get("ok") or not st.get("last") or (today - date.fromisoformat(st["last"])).days > 4:
             bad.append(f"{k}（最後 {st.get('last') or '無'}）")
-    for key in ("TW50h", "TQQQ200", "GOLD"):
+    for key in ("TW50h", "GOLD", "QQQh", "T50h"):
         for it in (out.get("data") or {}).get(key, []):
-            if it["sym"] in ("GLD", "0050"):
+            if it["sym"] == "GLD":
                 continue
             if it["miss"]:
-                msgs.append((f"miss:{it['sym']}:{it['miss'][-1]}", f"⚠ {it['sym']} 漏了 {len(it['miss'])} 天的資料：{'、'.join(it['miss'][-5:])}。請到控制台「台美金三腳」頁的「手動補資料」補上收盤價。"))
+                msgs.append((f"miss:{it['sym']}:{it['miss'][-1]}", f"⚠ {it['sym']} 漏了 {len(it['miss'])} 天的資料：{'、'.join(it['miss'][-5:])}。請到控制台「穩金組合」頁的「手動補資料」補上收盤價。"))
             if it["behind"]:
                 bad.append(f"{it['sym']}（落後，只到 {it['last']}）")
     if bad:
-        msgs.append((f"stale:{today}", "⚠ 這些價格沒抓到或太舊：" + "、".join(bad) + "。請到元大 App 看收盤價，填到控制台「台美金三腳」頁重算。"))
+        msgs.append((f"stale:{today}", "⚠ 這些價格沒抓到或太舊：" + "、".join(bad) + "。請到元大 App 看收盤價，填到控制台「穩金組合」頁重算。"))
     if today.weekday() < 5 and today.day <= 3:
-        msgs.append((f"rebal:{today:%Y-%m}", "📅 月初：到控制台「台美金三腳」頁看三腳有沒有偏離門檻（00631L 8%、TQQQ 10%、黃金 15%），有才調。"))
+        msgs.append((f"rebal:{today:%Y-%m}", "📅 月初：到控制台「穩金組合」頁看四個部位有沒有偏離門檻（00631L 8%、黃金／QQQ／0050 15%），有才調。"))
         if today.month == 1:
-            msgs.append((f"jan:{today:%Y}", "💰 一月是領錢月：到控制台「提領」頁看今年可以領多少、從哪一腳拿。"))
+            msgs.append((f"jan:{today:%Y}", "💰 一月是領錢月：到控制台「提領」頁看今年可以領多少、從哪一個部位拿。"))
     return msgs
 
 
@@ -694,7 +698,7 @@ def main():
     out = {"made": now.strftime("%Y-%m-%d %H:%M"), "made_ts": int(now.timestamp()), "status": status, "fx": None, "combos": [], "crypto": crypto_check(), "px": {}, "tg": bool(os.environ.get("TG_TOKEN") and os.environ.get("TG_CHAT"))}
     fxs = cache.get("FX", {}).get("c") or []
     out["fx"] = fxs[-1] if fxs else None
-    for k in ("00631L", "0050", "TQQQ", "GLDM", "GLD", "QQQ", "TWII", "SOXL"):
+    for k in ("00631L", "0050", "0056", "TQQQ", "GLDM", "GLD", "QQQ", "TWII", "SOXL"):
         s = cache.get(k)
         if s and s["d"]:
             out["px"][k] = {"c": s["c"][-1], "d": s["d"][-1], "chg": s["c"][-1] / s["c"][-2] - 1 if len(s["c"]) > 1 else 0}
@@ -712,9 +716,17 @@ def main():
         "TW50h": [("訊號＋下單", data_check(cache, status, "00631L")), ("0050 暫放", data_check(cache, status, "0050"))],
         "TQQQ200": [("訊號（QQQ）", data_check(cache, status, "QQQ")), ("下單價格", data_check(cache, status, "TQQQ")), ("匯率", data_check(cache, status, "FX"))],
         "GOLD": [("下單價格（GLDM）", data_check(cache, status, "GLDM")), ("紙上模擬用（GLD）", data_check(cache, status, "GLD")), ("匯率", data_check(cache, status, "FX"))],
+        "QQQh": [("下單價格（QQQ）", data_check(cache, status, "QQQ")), ("匯率", data_check(cache, status, "FX"))],
+        "T50h": [("下單價格（0050）", data_check(cache, status, "0050"))],
         "OTHER": [("美元現金利率（只影響紙上模擬）", data_check(cache, status, "IRX"))],
     }
     out["data"] = {k: [{"role": r, **v} for r, v in L] for k, L in out["data"].items()}
+    # 比較圖：0050、0056 還原價（含配息），最近 400 天
+    out["bench"] = {}
+    for k in ("0050", "0056"):
+        s_ = cache.get(k) or {}
+        if s_.get("d"):
+            out["bench"][k] = [[d, round(a, 4)] for d, a in zip(s_["d"][-400:], s_["a"][-400:])]
     json.dump(out, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"))
     try:
         telegram(alerts(out))
