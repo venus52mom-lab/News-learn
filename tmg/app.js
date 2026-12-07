@@ -976,12 +976,13 @@ function renderHelp() {
 
 /* ---------------- 累積獲利比較（20 年回測 ＋ 之後每天收盤自動接上） ---------------- */
 function pool(k) { return (STAT.pools || []).find(p => p.key === k); }
-const CMP = [["jg", "穩金組合", "--gold"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"]];
-function liveDaily(k) {                     // 回測結束之後的每日價值（同一個商品／組合的紙上模擬或還原價）
+const CMP = [["jg", "穩金組合", "--gold"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_631", "00631L 長抱", "--warn-fg"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"]];
+const BENCH = { ref_631: "00631L", ref_0050: "0050", ref_0056: "0056" };
+function liveDaily(k) {                     // 回測結束之後的每日價值（同一個組合的紙上模擬，或還原價）
   if (k === "jg") return B && !B.error ? B.eq : null;
   if (k === "nc_B") return TMG && !TMG.error ? TMG.eq : null;
   if (k === "rb4") return OBS && OBS.pools.rb4 ? OBS.pools.rb4.d.map((d, i) => [d, OBS.pools.rb4.eq[i]]) : null;
-  const b = LIVE.bench && LIVE.bench[k.replace("ref_", "")]; return b || null;
+  return (LIVE.bench && LIVE.bench[BENCH[k]]) || null;
 }
 function cmpSeries(k) {
   const p = pool(k); if (!p) return null;
@@ -995,24 +996,42 @@ function cmpSeries(k) {
       for (const [m, [d, v]] of byM) { const y = end * v / base[1]; const i = pts.findIndex(q => q.x === m); if (i >= 0) pts[i].y = y; else pts.push({ x: m, y }); last = d; ext++; }
     }
   }
-  return { p, pts, last, ext };
+  // 不複利：每個月都只用最初的 1 元，賺的拿出來放旁邊 → 1 ＋ 每月報酬加總
+  const simple = [{ x: pts[0].x, y: 1 }]; let acc = 1;
+  for (let i = 1; i < pts.length; i++) { acc += pts[i].y / pts[i - 1].y - 1; simple.push({ x: pts[i].x, y: acc }); }
+  return { p, pts, simple, last, ext };
 }
+function cmpOpt() { return Object.assign({ log: true, comp: true }, LS.get("cmp", {})); }
 function compareCard(id) {
-  const rows = CMP.map(([k, n]) => { const r = cmpSeries(k); if (!r) return ""; const s = r.p.stats.full; const v = r.pts[r.pts.length - 1].y;
-    const ys = r.p.years.slice(-3).map(y => `${y[0]} <span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>`).join("、");
-    return `<tr${k === "jg" ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b></td><td class="r num">${pct(s.cagr)}</td><td class="r num">${pct(s.mdd)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${fmt(v, 1)} 倍</td><td class="num small">${esc(r.last)}${r.ext ? "" : ' <span class="neg">（沒接上）</span>'}</td><td class="small num">${ys}</td></tr>`; }).join("");
-  return `<div class="card" style="margin-top:12px"><div class="row"><h3 style="margin:0">累積獲利比較（每 1 元，log 尺度）</h3><span class="sp"></span><span class="muted small">2006 年起回測，${esc(STAT.end)} 之後每天收盤自動接上</span></div>
+  const o = cmpOpt(); const yrs = (STAT.pools.find(p => p.key === "jg") || { years: [] }).years.slice(-3).map(y => y[0]);
+  const rows = CMP.map(([k, n]) => { const r = cmpSeries(k); if (!r) return ""; const s = r.p.stats.full;
+    const v = (o.comp ? r.pts : r.simple).at(-1).y;
+    const ys = yrs.map(Y => { const y = r.p.years.find(q => q[0] === Y); return y ? `<span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>` : "—"; }).join("<br>");
+    return `<tr${k === "jg" ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : '<br><span class="neg small">沒接上</span>'}</td><td class="r num">${pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
+  const seg = (key, a, b) => `<span class="seg">${[[true, a], [false, b]].map(([val, lab]) => `<button type="button" class="${o[key] === val ? "on" : ""}" data-cmp="${key}" data-v="${val}">${lab}</button>`).join("")}</span>`;
+  return `<div class="card" style="margin-top:12px" id="cmp-${id}"><h3 style="margin:0">累積獲利比較（每 1 元）</h3>
+    <div class="muted small">2006 年起回測，${esc(STAT.end)} 之後每天收盤自動接上（最新 ${esc((cmpSeries("jg") || {}).last || "")}）</div>
+    <div class="row small" style="margin:8px 0;gap:8px">${seg("comp", "複利（賺的再投入）", "不複利（賺的拿出來）")}${seg("log", "對數尺度", "一般尺度")}</div>
     <div class="chart" style="height:320px"><canvas id="c-cmp-${id}"></canvas></div>
-    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>組合</th><th class="r">20 年年化</th><th class="r">最大回撤</th><th class="r">夏普</th><th class="r">累積</th><th>最新到</th><th>近 3 年</th></tr>${rows}</table></div>
-    <div class="muted small">穩金、台美金三腳：${esc(STAT.end)} 之後接「紙上模擬」（每天收盤自動算）；RB-4：接觀察區的每日紙上追蹤（要設定 RB_KEY）；0050、0056：接還原價（含配息）。0056 是 2007 年底才上市，從那時開始畫。穩金組合的回測用的是簡化算法，同一套算法算台美金三腳會少約 1 個百分點，所以兩條線的差距大致可信。</div></div>`;
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>組合</th><th class="r">年化</th><th class="r">最大回撤</th><th class="r">夏普</th><th class="r">${o.comp ? "累積倍數" : "累積賺（元）"}</th><th class="r">${yrs.join("<br>")}</th></tr>${rows}</table></div>
+    <details><summary>這兩個切換是什麼意思</summary><ul class="rules small">
+      <li><b>複利</b>：賺的錢留在裡面繼續投資，1 元會滾成「累積倍數」。真實投資（不領錢）就是這樣。</li>
+      <li><b>不複利</b>：每個月都只用最初的 1 元投資，賺的錢拿出來放旁邊不再投入；線上的數字＝1 ＋ 每月報酬加總。比較像「每月把賺的領出來」，看得出每段時間各賺了多少，不會被最近幾年的大數字蓋過去。</li>
+      <li><b>對數尺度</b>只是畫法：縱軸上同樣的高度代表同樣的百分比（1→2 倍和 10→20 倍一樣高），早期的漲跌看得清楚。<b>一般尺度</b>就是照金額畫，最近幾年會看起來特別陡。</li>
+      <li>年化、最大回撤、夏普都是複利算的，不受切換影響。00631L 長抱 2014 年上市前是用 2 倍 0050 扣成本模擬的，2008 年那段回撤 91% 就是槓桿長抱的風險；0056 從 2007 年底上市才開始畫。穩金組合的回測用簡化算法，同一套算法算台美金三腳會少約 1 個百分點。</li></ul></details></div>`;
 }
 function drawCompare(id) {
-  lineChart("c-cmp-" + id, CMP.map(([k, n, c]) => { const r = cmpSeries(k); return r ? { label: n, data: r.pts, color: cssVar(c) } : null; }).filter(Boolean), true);
+  const o = cmpOpt();
+  lineChart("c-cmp-" + id, CMP.map(([k, n, c]) => { const r = cmpSeries(k); return r ? { label: n, data: o.comp ? r.pts : r.simple, color: cssVar(c) } : null; }).filter(Boolean), o.log, o.comp ? "x" : "");
+  document.querySelectorAll(`#cmp-${id} [data-cmp]`).forEach(b => b.onclick = () => {
+    const c = cmpOpt(); c[b.dataset.cmp] = b.dataset.v === "true"; LS.set("cmp", c);
+    const el = document.getElementById("cmp-" + id); el.outerHTML = compareCard(id); drawCompare(id);
+  });
 }
 
 /* ---------------- 圖 ---------------- */
 function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888"; }
-function lineChart(id, sets, log) {
+function lineChart(id, sets, log, unit = "x") {
   if (!window.Chart) return;
   if (charts[id]) charts[id].destroy();
   const cv = document.getElementById(id); if (!cv) return;
@@ -1022,7 +1041,7 @@ function lineChart(id, sets, log) {
     options: {
       responsive: true, maintainAspectRatio: false, parsing: true, animation: false, interaction: { mode: "index", intersect: false },
       scales: { x: { type: "category", labels: [...new Set(sets.flatMap(s => s.data.map(d => d.x)))].sort(), ticks: { maxTicksLimit: 6, color: cssVar("--muted") }, grid: { display: false } },
-        y: { type: log ? "logarithmic" : "linear", ticks: { color: cssVar("--muted"), callback: v => log ? (Number.isInteger(Math.log10(v)) || [2, 5].includes(+String(v)[0]) ? v + "x" : "") : v.toFixed(2) }, grid: { color: cssVar("--line") } } },
+        y: { type: log ? "logarithmic" : "linear", ticks: { color: cssVar("--muted"), callback: v => log ? (Number.isInteger(Math.log10(v)) || [2, 5].includes(+String(v)[0]) ? v + unit : "") : (Math.abs(v) >= 10 ? fmt(v) : v.toFixed(2)) + (unit && !log && v >= 2 ? unit : "") }, grid: { color: cssVar("--line") } } },
       plugins: { legend: { display: sets.length > 1, labels: { color: cssVar("--fg"), boxWidth: 12 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } } },
     },
   });

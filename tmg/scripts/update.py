@@ -723,7 +723,7 @@ def main():
     out["data"] = {k: [{"role": r, **v} for r, v in L] for k, L in out["data"].items()}
     # 比較圖：0050、0056 還原價（含配息），最近 400 天
     out["bench"] = {}
-    for k in ("0050", "0056"):
+    for k in ("00631L", "0050", "0056"):
         s_ = cache.get(k) or {}
         if s_.get("d"):
             out["bench"][k] = [[d, round(a, 4)] for d, a in zip(s_["d"][-400:], s_["a"][-400:])]
