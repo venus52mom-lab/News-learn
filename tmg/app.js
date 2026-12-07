@@ -55,11 +55,11 @@ async function start() {
 }
 function route() {
   const p = (location.hash || "#home").slice(1);
-  const pages = ["home", "tmg", "hist", "wd", "obs", "help"];
+  const pages = ["home", "tmg", "cap", "hist", "wd", "obs", "help"];
   const cur = pages.includes(p) ? p : "home";
   pages.forEach(x => { $("#p-" + x).hidden = x !== cur; });
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.p === cur));
-  ({ home: renderHome, tmg: renderTmg, hist: renderHist, wd: renderWd, obs: renderObs, help: renderHelp })[cur]();
+  ({ home: renderHome, tmg: renderTmg, cap: renderCap, hist: renderHist, wd: renderWd, obs: renderObs, help: renderHelp })[cur]();
   window.scrollTo(0, 0);
 }
 
@@ -167,6 +167,8 @@ function ledger() {
   for (const e of J) {
     if (e.t === "dep") { cash += +e.amt; dep += +e.amt; continue; }
     if (e.t === "wd") { cash -= +e.amt; dep -= +e.amt; continue; }
+    if (e.t === "adj") { cash += +e.amt; continue; }                       // 對帳：現金差額（不算存入）
+    if (e.t === "fix") { const P = pos[e.s]; if (P) { const f = JSYM[e.s].ccy === "USD" ? (+e.fx || fx()) : 1; P.sh += +e.sh; P.cost += (+e.sh) * (+e.px || 0) * f; if (P.sh < 1e-9) { P.sh = 0; P.cost = 0; } } continue; }   // 對帳：股數差額
     const P = pos[e.s]; if (!P) continue;
     const f = JSYM[e.s].ccy === "USD" ? (+e.fx || fx()) : 1;
     const gross = (+e.sh) * (+e.px) * f, fee = +e.fee || 0;
@@ -341,30 +343,38 @@ function whyNow(sl) {
 
 /* ---------------- 今天要做什麼：一步一步（錢從哪裡來、到哪裡去） ---------------- */
 const ACCT = { TW50h: "tw", T50h: "tw", GOLD: "us", QQQh: "us", TQQQ200: "us" };
+function bizAdd(d, n) { const x = new Date(d + "T12:00:00"); let k = 0; while (k < n) { x.setDate(x.getDate() + 1); const w = x.getDay(); if (w && w < 6) k++; } return x.toISOString().slice(0, 10); }
+function nextTradeDay() { const n = new Date(); const t = today(); const w = new Date(t + "T12:00:00").getDay(); const early = n.getHours() < 9; return (w && w < 6 && early) ? t : bizAdd(t, 1); }
+function md(d) { const x = new Date(d + "T12:00:00"); return `${x.getMonth() + 1}/${x.getDate()}（${"日一二三四五六"[x.getDay()]}）`; }
+function usdMode() { return LS.get("usdmode", "twd"); }
 function tradeSteps(trades, note) {
   // trades: [{key, sym, amt(台幣，+買 −賣), sh, cashOnly}]
-  const f = fx(); const sells = trades.filter(t => t.amt < 0 && !t.cashOnly), buys = trades.filter(t => t.amt > 0 && !t.cashOnly);
-  const twIn = -sells.filter(t => ACCT[t.key] === "tw").reduce((a, t) => a + t.amt, 0), usIn = -sells.filter(t => ACCT[t.key] === "us").reduce((a, t) => a + t.amt, 0);
-  const twOut = buys.filter(t => ACCT[t.key] === "tw").reduce((a, t) => a + t.amt, 0), usOut = buys.filter(t => ACCT[t.key] === "us").reduce((a, t) => a + t.amt, 0);
-  const usNet = usOut - usIn;     // >0：要從台幣帳戶匯進複委託；<0：複委託多出來的美元換回台幣
+  const f = fx(), mode = usdMode(), T0 = nextTradeDay(), T1 = bizAdd(T0, 1), T2 = bizAdd(T0, 2), T3 = bizAdd(T0, 3);
+  const sells = trades.filter(t => t.amt < 0 && !t.cashOnly), buys = trades.filter(t => t.amt > 0 && !t.cashOnly);
+  const sum = (a, m) => a.filter(t => ACCT[t.key] === m).reduce((x, t) => x + Math.abs(t.amt), 0);
+  const twIn = sum(sells, "tw"), usIn = sum(sells, "us"), twOut = sum(buys, "tw"), usOut = sum(buys, "us");
+  const usNet = usOut - usIn;
   const L = [];
   const line = t => `<b>${t.amt > 0 ? "買" : "賣"} ${esc(t.sym)}</b> 約 <b class="num">${t.sh != null ? fmt(Math.abs(t.sh)) : "—"}</b> 股（${wan(Math.abs(t.amt))}）`;
-  if (sells.length) {
-    const tw = sells.filter(t => ACCT[t.key] === "tw"), us = sells.filter(t => ACCT[t.key] === "us");
-    if (tw.length) L.push(`<b>台股先賣</b>（元大 App「下單 → 證券」，9:00 開盤，市價或略低於昨天收盤的限價；不足 1 張用盤中零股）：${tw.map(line).join("、")}。錢 <b>T+2</b>（第三個交易日）進台幣交割帳戶。`);
-    if (us.length) L.push(`<b>美股先賣</b>（元大 App「複委託」，白天下預約單，晚上美股開盤成交）：${us.map(line).join("、")}。美元 <b>T+1</b> 進複委託帳戶。`);
+  const tws = sells.filter(t => ACCT[t.key] === "tw"), uss = sells.filter(t => ACCT[t.key] === "us");
+  if (tws.length) L.push(`<b>${md(T0)} 9:00 台股賣出</b>（元大 App「下單 → 證券」，市價或略低於前一天收盤的限價；不足 1 張用盤中零股）：${tws.map(line).join("、")}。<br>💰 錢 <b>T+2＝${md(T2)}</b> 進元大銀行交割帳戶。`);
+  if (uss.length) L.push(`<b>${md(T0)} 白天下複委託預約賣單</b>（晚上美股開盤成交）：${uss.map(line).join("、")}。<br>💰 美國是 T+1 交割；${mode === "twd" ? `你用<b>台幣扣款</b>，元大會自動把美元換回台幣，約 <b>${md(T2)}～${md(T3)}</b> 進交割帳戶（以元大的入帳通知為準）` : `美元約 <b>${md(T2)}</b> 進複委託外幣帳戶`}。`);
+  if (mode === "usd") {
+    if (usNet > 1000) L.push(`<b>搬錢：台幣 → 美元</b>。轉約 <b class="num">${wan(usNet)}</b>（約 ${fmt(usNet / f)} 美元）到複委託，在「複委託 → 換匯」換成美元。${twIn > 0 ? `要等 ${md(T2)} 台股的錢入帳後才能換。` : ""}`);
+    if (usNet < -1000) L.push(`<b>搬錢：美元 → 台幣</b>。複委託多出約 <b class="num">${fmt(-usNet / f)}</b> 美元，入帳後在「複委託 → 換匯」換成台幣再出金，多半再 1–2 個工作天才到台幣帳戶。`);
   }
-  if (usNet > 1000) L.push(`<b>搬錢：台幣 → 美元</b>。從台幣交割帳戶轉約 <b class="num">${wan(usNet)}</b>（約 ${fmt(usNet / f)} 美元）到複委託：App「複委託 → 換匯」換成美元。${twIn > 0 ? "台股賣出的錢要等 T+2 入帳後才能換。" : ""}美股買單要<b>錢先到</b>才能下。`);
-  if (usNet < -1000) L.push(`<b>搬錢：美元 → 台幣</b>。複委託多出約 <b class="num">${fmt(-usNet / f)}</b> 美元（${wan(-usNet)}），等 T+1 入帳後在「複委託 → 換匯」換成台幣，再「出金」轉回台幣交割帳戶（多半再 1–2 個工作天）。${twOut > 0 ? "台股的買單可以同一天先下（台股是 T+2 才扣款），只要扣款那天帳戶有錢就好。" : ""}`);
-  if (buys.length) {
-    const tw = buys.filter(t => ACCT[t.key] === "tw"), us = buys.filter(t => ACCT[t.key] === "us");
-    if (tw.length) L.push(`<b>台股買進</b>（9:00 開盤，市價或略高於昨天收盤的限價）：${tw.map(line).join("、")}。用台幣交割帳戶的錢${twIn > 0 ? "（同一天賣出的錢 T+2 入帳，剛好抵扣款，可以同一天賣和買）" : ""}。`);
-    if (us.length) L.push(`<b>美股買進</b>（複委託預約單，美元到位後下）：${us.map(line).join("、")}。`);
+  const twb = buys.filter(t => ACCT[t.key] === "tw"), usb = buys.filter(t => ACCT[t.key] === "us");
+  if (twb.length) L.push(`<b>${md(T0)} 9:00 台股買進</b>（市價或略高於前一天收盤的限價）：${twb.map(line).join("、")}。<br>💸 ${md(T2)}（T+2）從交割帳戶扣款${twIn > 0 ? "；同一天賣出的錢也是 T+2 入帳，剛好抵掉，<b>可以同一天賣和買</b>" : "，扣款前一天帳戶要有足夠的錢"}。`);
+  if (usb.length) {
+    const wait = (twIn > 0 || usIn > 0) && usOut > 0;
+    const day = wait ? (usIn > 0 ? T3 : T2) : T0;
+    L.push(`<b>${md(day)} 下複委託買單</b>${wait ? "（要等上面賣出的錢先進帳）" : ""}：${usb.map(line).join("、")}。<br>💸 ${mode === "twd" ? `你用台幣扣款：下單前交割帳戶要有足夠台幣，約 <b>${wan(usOut * 1.01)}</b>（多留 1% 給匯差和手續費），元大會自動換匯扣款，不用自己換美元。` : "要先有美元在複委託帳戶。"}`);
   }
   const cashMv = trades.filter(t => t.cashOnly && Math.abs(t.amt) > 1000);
-  for (const t of cashMv) L.push(`${esc(t.sym)}：${t.amt > 0 ? "<b>補進</b>" : "<b>拿出</b>"} <b class="num">${wan(Math.abs(t.amt))}</b>${t.amt > 0 ? "（用上面賣出換回的台幣，放在台幣交割帳戶，算 00631L 的錢；等進場訊號再用，不要拿去買別的）" : "（從 00631L 等進場的現金裡拿，用來補其他部位）"}。`);
-  L.push(`<b>記帳</b>：每一筆買賣都到「穩金組合」頁的交易紀錄記下來（股數、成交價、手續費、美股要填匯率），網頁才會用你真正的持股算下一次。`);
-  return `<ol class="rules small" style="margin-top:6px">${L.map(x => `<li>${x}</li>`).join("")}</ol>${note ? `<div class="muted small">${note}</div>` : ""}`;
+  for (const t of cashMv) L.push(`${esc(t.sym)}：${t.amt > 0 ? "<b>補進</b>" : "<b>拿出</b>"} <b class="num">${wan(Math.abs(t.amt))}</b>${t.amt > 0 ? "（就是留在交割帳戶的台幣，算 00631L 的錢；等進場訊號再用，不要拿去買別的）" : "（從 00631L 等進場的現金裡拿，用來補其他部位）"}。`);
+  L.push(`<b>記帳</b>：每一筆成交都到交易紀錄記下來（股數、成交價、手續費；美股填成交匯率）。帳戶數字對不上時，到「資金」頁用「對帳」一次對齊。`);
+  return `<ol class="rules small" style="margin-top:6px">${L.map(x => `<li>${x}</li>`).join("")}</ol>${note ? `<div class="muted small">${note}</div>` : ""}
+    <div class="muted small">日期只跳過週末，沒算國定假日；遇到休市順延。複委託扣款方式：<b>${mode === "twd" ? "台幣扣款（自動換匯）" : "外幣（自己換美元）"}</b>，可以在「資金」頁改。</div>`;
 }
 function rebalPlan(sls, C, H) {
   if (!H || !(C.total > 0)) return null;
@@ -428,6 +438,78 @@ function planCard(sls, C, H, sig, where) {
 }
 function bindPlan(rerender) {
   document.querySelectorAll("[data-reb]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.reb] = 1; LS.set("ack", a); rerender(); }));
+}
+
+/* ---------------- 資金：本金、每個部位有多少錢、對帳 ---------------- */
+function renderCap() {
+  const el = $("#p-cap"); const sls = sleevesNow(); const C = capital(); const H = holdings(); const L = H && H.L;
+  const mode = usdMode();
+  let h = `<h2>資金：投入多少、現在多少、每個部位有多少錢</h2>`;
+  if (!H) h += `<div class="banner warn">還沒有你的持股資料。最簡單：在下面「對帳」直接填元大帳戶上的股數和交割帳戶餘額，按「對齊」；或在「穩金組合」頁記交易紀錄。</div>`;
+  else {
+    const dep = L ? L.dep : (LS.get("cap", null) || 0), tot = H.v.total, gain = tot - dep;
+    const J = journal(); const d0 = J.length ? J.map(e => e.d).sort()[0] : null; const yrs = d0 ? daysBetween(d0, today()) / 365.25 : 0;
+    h += `<div class="grid g4">
+      <div class="card kpi"><div class="l">投入本金（存入 − 提領）</div><div class="v num">${wan(dep)}</div><div class="muted small">${d0 ? `從 ${esc(d0)} 開始` : "沒有交易紀錄時用你填的本金"}</div></div>
+      <div class="card kpi"><div class="l">現在總資產</div><div class="v num">${wan(tot)}</div><div class="muted small">股票市值＋交割帳戶現金，用最新收盤價</div></div>
+      <div class="card kpi"><div class="l">總共賺（賠）</div><div class="v num ${gain >= 0 ? "pos" : "neg"}">${wan(gain)}</div><div class="muted small">${dep > 0 ? spct(gain / dep) : ""}${yrs >= 1 && dep > 0 ? `，年化 ${spct(Math.pow(tot / dep, 1 / yrs) - 1)}` : ""}</div></div>
+      <div class="card kpi"><div class="l">算訊號下單用的資金</div><div class="v num">${wan(C.total)}</div><div class="muted small">${esc(C.from)}</div></div></div>`;
+    // 每個部位
+    const rows = sls.map(sl => {
+      const inv = H.v[sl.key] || 0, cash = sl.key === "TW50h" ? (H.v.cash || 0) : 0, val = inv + cash, tgt = tot * sl.w, dev = tgt ? val / tgt - 1 : 0, hit = Math.abs(dev) > sl.band;
+      const want = tot * sl.w * sl.stateNow;
+      return `<tr><td><b>${esc(SHORT[sl.key])}</b><br><span class="chip ${stateCls(sl.stateNow)}">${stateName(sl.stateNow)}</span></td><td class="r num">${pct(sl.w, 0)}</td><td class="r num">${wan(tgt)}</td>
+        <td class="r num"><b>${wan(val)}</b>${sl.key === "TW50h" ? `<br><span class="muted small">股票 ${wan(inv)}＋現金 ${wan(cash)}</span>` : ""}</td><td class="r num ${hit ? "neg" : ""}">${spct(dev)}${hit ? "<br><b>月初要調</b>" : ""}</td>
+        <td class="r num small">${sl.key === "TW50h" ? `該買的股票 ${wan(want)}<br>${Math.abs(want - inv) < Math.max(3000, want * .02) ? "✓ 到位" : (want > inv ? "還要買 " : "要賣 ") + wan(Math.abs(want - inv))}` : "—"}</td></tr>`;
+    }).join("");
+    const other = (H.v.TQQQ200 || 0) > 1000 ? `<tr><td><b>TQQQ</b>（舊組合）</td><td class="r">0%</td><td class="r">0</td><td class="r num">${wan(H.v.TQQQ200)}</td><td colspan="2" class="small neg">不在穩金組合裡，月初調整時賣掉</td></tr>` : "";
+    h += `<div class="card" style="margin-top:12px"><h3>每個部位現在有多少錢（總資產 ${wan(tot)}）</h3><div class="tw"><table class="tbl small"><tr><th>部位</th><th class="r">比例</th><th class="r">該有</th><th class="r">現在有</th><th class="r">偏離</th><th class="r">照訊號</th></tr>${rows}${other}</table></div>
+      <div class="muted small">「該有」＝現在總資產 × 比例，資產變多變少都會自動跟著算。00631L 這個部位＝00631L 股票＋交割帳戶裡等進場的台幣；空手或半倉時錢在現金裡是正常的。偏離超過容許範圍（00631L ±8%、其他 ±15%）才在月初調。</div></div>`;
+    // 成長圖
+    const snaps = LS.get("jsnap", {}) || {}; const ds = Object.keys(snaps).sort();
+    h += `<div class="card" style="margin-top:12px"><h3>資產成長</h3>${ds.length >= 2 ? `<div class="chart"><canvas id="c-cap"></canvas></div>` : `<div class="muted small">網頁每天打開時會自動記一次總資產（只存在這台裝置），記滿兩天以上就會畫成圖。</div>`}</div>`;
+  }
+  // 對帳
+  const pos = L ? L.pos : null; const hv = LS.get("hold", {}) || {};
+  const curSh = { "00631L": pos ? pos["00631L"].sh : hv.tw, GLDM: pos ? pos.GLDM.sh : hv.gd, QQQ: pos ? pos.QQQ.sh : hv.qq, "0050": pos ? pos["0050"].sh : hv.t50, TQQQ: pos ? pos.TQQQ.sh : hv.tq };
+  const curCash = H ? H.v.cash : 0;
+  h += `<div class="card" style="margin-top:12px" id="rec-card"><h3>對帳：讓網頁跟元大帳戶一致</h3>
+    <div class="small">打開元大 App，看「庫存」的股數和「交割帳戶（元大銀行）」的台幣餘額，填在下面。跟網頁不一樣的地方，按「對齊」就會自動補一筆「對帳調整」到交易紀錄（不會算成存錢或賺賠），之後就以你帳戶的數字為準。</div>
+    <form id="rec-f" class="grid g4" style="margin-top:8px">
+      ${Object.entries(curSh).map(([k, v]) => `<label class="f">${esc(k)} 股數（網頁現在 ${fmt(v || 0)}）<input name="${k}" type="number" inputmode="decimal" placeholder="${fmt(v || 0)}"></label>`).join("")}
+      <label class="f">交割帳戶台幣餘額（網頁現在 ${fmt(curCash)}）<input name="cash" type="number" inputmode="decimal" placeholder="${fmt(curCash)}"></label>
+      <div class="row"><button type="submit">對齊</button></div></form>
+    <div class="muted small">沒填的欄位就不改。股數差額用今天的收盤價當成本。</div>
+    <h3 style="margin-top:14px">只想對總數</h3>
+    <form id="rec-t" class="row" style="gap:8px;align-items:flex-end"><label class="f" style="flex:1;min-width:200px">元大帳戶的總資產（台股庫存市值＋複委託庫存市值＋交割帳戶餘額）<input name="tot" type="number" inputmode="decimal" placeholder="${H ? fmt(H.v.total) : "例如 5000000"}"></label><button type="submit">用總數對齊</button></form>
+    <div class="muted small">網頁會把差額當成現金調整（例如手續費、匯差、股息造成的差）。股數差很多時，請用上面的逐項對帳。</div>
+    <h3 style="margin-top:14px">複委託怎麼扣款</h3>
+    <div class="seg">${[["twd", "台幣扣款（自動換匯）"], ["usd", "外幣（自己換美元）"]].map(([k, lab]) => `<button type="button" class="${mode === k ? "on" : ""}" data-um="${k}">${lab}</button>`).join("")}</div>
+    <div class="muted small">台幣扣款：錢放在元大銀行交割帳戶就好，買美股時元大自動換匯扣款、賣出時自動換回台幣入帳，「今天要做什麼」就不會叫你自己換匯。</div></div>`;
+  el.innerHTML = h;
+  const ss = LS.get("jsnap", {}) || {}; const ks = Object.keys(ss).sort();
+  if (ks.length >= 2 && window.Chart) { const dep = L ? L.dep : null; lineChart("c-cap", [{ label: "總資產", data: ks.map(d => ({ x: d, y: ss[d] })), color: cssVar("--gold") }].concat(dep ? [{ label: "投入本金", data: ks.map(d => ({ x: d, y: dep })), color: cssVar("--muted") }] : []), false, ""); }
+  el.querySelectorAll("[data-um]").forEach(b => b.addEventListener("click", () => { LS.set("usdmode", b.dataset.um); renderCap(); }));
+  const addJ = es => { const J = journal(); LS.set("journal", J.concat(es)); };
+  $("#rec-f").addEventListener("submit", e => {
+    e.preventDefault(); const f = new FormData(e.target); const es = [];
+    if (!journal().length) {                                  // 沒有交易紀錄：直接更新持股表
+      const map = { "00631L": "tw", GLDM: "gd", QQQ: "qq", "0050": "t50", TQQQ: "tq" }; const n = { ...hv };
+      for (const [k, key] of Object.entries(map)) if (f.get(k) !== "") n[key] = +f.get(k);
+      if (f.get("cash") !== "") n.twd = +f.get("cash"); LS.set("hold", n); renderCap(); return;
+    }
+    for (const k of Object.keys(curSh)) { if (f.get(k) === "") continue; const d = +f.get(k) - (curSh[k] || 0); if (Math.abs(d) > 1e-6) es.push({ d: today(), t: "fix", s: k, sh: d, px: k === "GLDM" ? (px("GLDM") || px("GLD") / 5) : px(k), fx: fx() }); }
+    if (f.get("cash") !== "") { const H2 = holdings(); const d = +f.get("cash") - (H2 ? H2.v.cash : 0); if (Math.abs(d) >= 1) es.push({ d: today(), t: "adj", amt: d }); }
+    // 股數先調，現金最後（現金要用股數調完後的帳本算）
+    const sh = es.filter(x => x.t === "fix"); addJ(sh);
+    const cashE = es.filter(x => x.t === "adj"); if (cashE.length) { const H3 = holdings(); cashE[0].amt = +f.get("cash") - (H3 ? H3.v.cash : 0); if (Math.abs(cashE[0].amt) >= 1) addJ(cashE); }
+    renderCap();
+  });
+  $("#rec-t").addEventListener("submit", e => {
+    e.preventDefault(); const v = +new FormData(e.target).get("tot"); if (!(v > 0)) return; const H2 = holdings();
+    if (!journal().length) { if (H2) { const n = { ...hv, twd: (hv.twd || 0) + v - H2.v.total }; LS.set("hold", n); } else LS.set("cap", v); renderCap(); return; }
+    const d = v - (H2 ? H2.v.total : 0); if (Math.abs(d) >= 1) addJ([{ d: today(), t: "adj", amt: d }]); renderCap();
+  });
 }
 
 /* ---------------- 總覽 ---------------- */
@@ -639,7 +721,7 @@ function sleeveCard(sl, C, H) {
 }
 
 /* ---------------- 交易紀錄（分批進場） ---------------- */
-const TNAME = { buy: "買進", sell: "賣出", dep: "存入資金", wd: "提領資金" };
+const TNAME = { buy: "買進", sell: "賣出", dep: "存入資金", wd: "提領資金", adj: "對帳調整（現金）", fix: "對帳調整（股數）" };
 function journalCard(sls, C, H) {
   const J = journal(); const L = H && H.L;
   const last = LS.get("jlast", { t: "buy", s: "00631L" });
@@ -655,7 +737,8 @@ function journalCard(sls, C, H) {
     }).join("");
     const tot = H.v.total, gain = tot - L.dep;
     const snaps = LS.get("jsnap", {}) || {}; const prevD = Object.keys(snaps).filter(d => d < today()).sort().pop(); const prevSnap = prevD ? [prevD, snaps[prevD]] : null;
-    snaps[today()] = tot; const keep = Object.keys(snaps).sort().slice(-420);   // 留 14 個月：明年一月才算得出「去年賺多少」 LS.set("jsnap", Object.fromEntries(keep.map(k => [k, snaps[k]])));
+    snaps[today()] = tot; const keep = Object.keys(snaps).sort().slice(-420);   // 留 14 個月：明年一月才算得出「去年賺多少」
+    LS.set("jsnap", Object.fromEntries(keep.map(k => [k, snaps[k]])));
     sum = `<div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>標的</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">現價</th><th class="r">市值（台幣）</th><th class="r">未實現損益</th><th class="r">已實現</th></tr>${rows}
       <tr><td colspan="4">現金（存入 − 買進 ＋ 賣出）</td><td class="r num">${wan(L.cash)}</td><td colspan="2" class="small ${L.cash < 0 ? "neg" : "muted"}">${L.cash < 0 ? "負的：買進的錢比存入的多，請補一筆「存入資金」" : ""}</td></tr></table></div>
       <div class="grid g4" style="margin-top:8px">
@@ -679,7 +762,7 @@ function journalCard(sls, C, H) {
     }).join("") + `</div><div class="muted small">目標＝總資產 × 權重 × 現在的部位（持有 1、半倉 0.5、空手 0）。分批買：每買一批就記一筆，這裡會自動扣掉已經買的；總覽的訊號橫幅也會只顯示「還要買」的數量。</div>`;
   }
   const list = J.map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 60).map(e => `<tr><td class="num">${esc(e.d)}</td><td>${esc(TNAME[e.t])}</td><td>${esc(e.s || "")}</td>
-    <td class="r num">${e.t === "dep" || e.t === "wd" ? wan(+e.amt) : `${fmt(+e.sh)} 股 @ ${fmt(+e.px, 2)}${JSYM[e.s] && JSYM[e.s].ccy === "USD" ? ` 美元（匯率 ${fmt(+e.fx, 2)}）` : ""}`}</td><td><a href="#" data-jdel="${e.i}">刪除</a></td></tr>`).join("");
+    <td class="r num">${e.t === "dep" || e.t === "wd" || e.t === "adj" ? (e.t === "adj" && +e.amt > 0 ? "+" : "") + wan(+e.amt) : e.t === "fix" ? `${+e.sh > 0 ? "+" : ""}${fmt(+e.sh)} 股` : `${fmt(+e.sh)} 股 @ ${fmt(+e.px, 2)}${JSYM[e.s] && JSYM[e.s].ccy === "USD" ? ` 美元（匯率 ${fmt(+e.fx, 2)}）` : ""}`}</td><td><a href="#" data-jdel="${e.i}">刪除</a></td></tr>`).join("");
   return `<div class="card" style="margin-top:12px" id="journal-card"><h3>交易紀錄（分批買賣都記在這裡）</h3>
     <div class="muted small">每次存錢、買進、賣出都記一筆，網頁會算出你現在的股數、平均成本、損益、剩下的現金，下單數量也改用你的真實部位算。只存在這台裝置；換手機前先按「備份」。</div>
     <form id="j-f" class="grid g4" style="margin-top:8px">
