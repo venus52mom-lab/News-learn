@@ -42,7 +42,7 @@ $("#logout").addEventListener("click", e => { e.preventDefault(); LS.set("ok", n
 async function start() {
   $("#gate").hidden = true; $("#app").hidden = false;
   try {
-    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=4").then(r => r.json())]);
+    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=5").then(r => r.json())]);
     try { OBS = await fetch("data/obs.json?" + Date.now()).then(r => r.json()); } catch (e) { OBS = null; }
     LIVE = a; STAT = b; B = LIVE.combos.find(c => c.key === "J"); TMG = LIVE.combos.find(c => c.key === "B");
   } catch (e) {
@@ -55,11 +55,11 @@ async function start() {
 }
 function route() {
   const p = (location.hash || "#home").slice(1);
-  const pages = ["home", "tmg", "wd", "obs", "help"];
+  const pages = ["home", "tmg", "hist", "wd", "obs", "help"];
   const cur = pages.includes(p) ? p : "home";
   pages.forEach(x => { $("#p-" + x).hidden = x !== cur; });
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.p === cur));
-  ({ home: renderHome, tmg: renderTmg, wd: renderWd, obs: renderObs, help: renderHelp })[cur]();
+  ({ home: renderHome, tmg: renderTmg, hist: renderHist, wd: renderWd, obs: renderObs, help: renderHelp })[cur]();
   window.scrollTo(0, 0);
 }
 
@@ -1068,6 +1068,82 @@ function obsCard() {
       BTC ${fmt(OBS.btc)} 美元，幣資料到 ${esc(OBS.crypto_last)}；更新 ${esc(OBS.made)}<br>
       幣價來源順序：幣安 API → 幣安檔案庫 → OKX → Coinbase。這次：${Object.entries(OBS.crypto_status || {}).map(([k, v]) => `${esc(k.replace("USDT", ""))} ${esc((v.used || []).join("＋") || (v.ok ? "已是最新" : "沒抓到"))}`).join("；")}</div></details>
     <div class="muted small">每天收盤後用公開價格自動算（幣：幣安公開 5 分 K，用跟機器人同一套幣策略；股票、黃金：跟台美金三腳同一份資料）。不下單、不用帳號。訊號用收盤價、隔天起持有，跟回測（隔天開盤換倉）會有一點差。三個組合都用同一套方法算，所以這裡的台美金三腳跟總覽的紙上模擬會略有不同。</div></div>`;
+}
+
+/* ---------------- 歷史：20 年進出場標記、每次賺賠 ---------------- */
+const HC = [["jg", "穩金組合", "--gold", ["TW50h"]], ["nc_B", "台美金三腳", "--us", ["TW50h", "TQQQ200"]], ["rb4", "RB-4", "--tw", ["TW50h"]], ["ref_631", "00631L 長抱", "--warn-fg", []], ["ref_0050", "0050 長抱", "--pos", []]];
+const SIGN = { TW50h: "00631L 回撤出場", TQQQ200: "TQQQ 趨勢（QQQ 200 日線）" };
+function histOpt() { return Object.assign({ sel: ["jg", "nc_B"], mk: true, log: true, per: "all", sig: ["TW50h"] }, LS.get("hopt", {})); }
+const PER = { all: ["全部", "2006-01-01", "2099-12-31"], a: ["2006–2012", "2006-01-01", "2012-12-31"], b: ["2013–2019", "2013-01-01", "2019-12-31"], c: ["2020 至今", "2020-01-01", "2099-12-31"] };
+function histScale(Hs) {          // 舊的 Yahoo 歷史是分割前的價格尺度 → 換成現在 00631L 的價格（跟元大 App 看到的一樣）
+  const L = (LIVE.bench || {})["00631L"]; if (!L) return 1;
+  const x = [...L].reverse().find(q => q[0] <= STAT.end); const h = Hs.px.TW50h.at(-1);
+  return x && h ? x[1] / h : 1;
+}
+function renderHist() {
+  const el = $("#p-hist"); const Hs0 = STAT.hist;
+  if (!Hs0) { el.innerHTML = `<div class="banner warn">歷史資料還沒產生。</div>`; return; }
+  const f6 = histScale(Hs0);
+  const Hs = { ...Hs0, ev: { ...Hs0.ev, TW50h: Hs0.ev.TW50h.map(e => ({ ...e, px: e.px * f6 })) }, tr: { ...Hs0.tr, TW50h: Hs0.tr.TW50h.map(t => ({ ...t, pin: t.pin * f6, pout: t.pout * f6 })) } };
+  const o = histOpt(); const [, p0, p1] = PER[o.per];
+  const chk = (name, val, on, lab) => `<label style="white-space:nowrap"><input type="checkbox" data-h="${name}" value="${val}" ${on ? "checked" : ""}> ${lab}</label>`;
+  const seg = (key, opts) => `<span class="seg">${opts.map(([v, lab]) => `<button type="button" class="${o[key] === v ? "on" : ""}" data-hs="${key}" data-v="${v}">${lab}</button>`).join("")}</span>`;
+  // 每次交易統計
+  const statRow = k => { const T = Hs.tr[k].filter(t => t.in >= p0 && t.in <= p1); if (!T.length) return ""; const r = T.map(t => t.ret); const w = r.filter(x => x > 0), l = r.filter(x => x <= 0);
+    const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+    return `<tr><td><b>${esc(SIGN[k])}</b></td><td class="r num">${T.length}</td><td class="r num">${pct(w.length / T.length, 0)}</td><td class="r num pos">${spct(avg(w), 1)}</td><td class="r num neg">${spct(avg(l), 1)}</td><td class="r num pos">${spct(Math.max(...r), 0)}</td><td class="r num neg">${spct(Math.min(...r), 1)}</td><td class="r num">${fmt(avg(T.map(t => t.days)), 0)} 天</td></tr>`; };
+  const tlist = o.sig.flatMap(k => Hs.tr[k].filter(t => t.in >= p0 && t.in <= p1).map(t => ({ ...t, k }))).sort((a, b) => a.in < b.in ? 1 : -1);
+  const live = sleevesNow().find(x => x.key === "TW50h");
+  let h = `<h2>20 年歷史：什麼時候進場、出場，每次賺多少</h2>
+    <div class="card"><div class="row small" style="gap:6px 14px"><b>要比較的組合：</b>${HC.map(([k, n]) => chk("sel", k, o.sel.includes(k), n)).join("")}</div>
+      <div class="row small" style="gap:8px;margin-top:8px">${seg("per", Object.entries(PER).map(([k, v]) => [k, v[0]]))}${seg("log", [[true, "對數"], [false, "一般"]])}${seg("mk", [[true, "顯示進出場"], [false, "不顯示"]])}</div>
+      <div class="chart" style="height:360px;margin-top:8px"><canvas id="c-hist"></canvas></div>
+      <div class="small muted">▲ 綠＝進場（買滿）　◆ 橘＝減半或從減半加回　▼ 紅＝全部出場。標記畫在那個組合自己的線上：穩金組合和 RB-4 只標 00631L（RB-4 的幣策略交易太多、這裡不畫），台美金三腳另外標 TQQQ（藍色邊框）。長抱的組合沒有進出場。每週一個點，標記在訊號那天所在的那一週。</div></div>
+    <div class="card" style="margin-top:12px"><h3>每一次進場，賺還是賠</h3>
+      <div class="row small" style="gap:6px 14px">${Object.keys(SIGN).map(k => chk("sig", k, o.sig.includes(k), SIGN[k] + (k === "TW50h" ? "（穩金、台美金三腳、RB-4 都有）" : "（只有台美金三腳）"))).join("")}</div>
+      <div class="chart" style="height:280px;margin-top:8px"><canvas id="c-trade"></canvas></div>
+      <div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>訊號</th><th class="r">進場次數</th><th class="r">賺錢的比例</th><th class="r">賺的平均</th><th class="r">賠的平均</th><th class="r">最多賺</th><th class="r">最多賠</th><th class="r">平均抱多久</th></tr>${Object.keys(SIGN).map(statRow).join("")}</table></div>
+      <div class="banner info small" style="margin-top:8px"><b>怎麼看</b>：趨勢策略<b>賺錢的次數少（大約 2～3 成），但賺的時候賺很多、賠的時候賠很少</b>。大部分進場會在幾天到幾週內小賠出場（被洗掉），真正賺錢的是少數幾次大行情，一次就把好幾次小賠賺回來。所以連續小賠好幾次是正常的，<b>不要因為連賠就不照訊號做</b>，下一次大行情可能就在後面。</div>
+      <details open><summary>逐筆明細（${PER[o.per][0]}，${tlist.length} 筆，最新在上）</summary><div class="tw"><table class="tbl small"><tr><th>訊號</th><th>進場（收盤）</th><th>出場（收盤）</th><th class="r">天數</th><th class="r">進場價</th><th class="r">出場價</th><th class="r">這次報酬</th></tr>
+        ${tlist.map(t => `<tr><td>${t.k === "TW50h" ? "00631L" : "TQQQ"}</td><td class="num">${esc(t.in)}</td><td class="num">${t.open ? "<b>還抱著</b>" : esc(t.out)}</td><td class="r num">${t.days}</td><td class="r num">${fmt(t.pin, 2)}</td><td class="r num">${fmt(t.pout, 2)}</td><td class="r num ${t.ret > 0 ? "pos" : "neg"}"><b>${spct(t.ret)}</b>${t.half ? `<span class="muted">（中間減半 ${t.half} 次）</span>` : ""}</td></tr>`).join("")}</table></div>
+        <div class="muted small">報酬＝那一段持有期間「這個部位」的報酬：有減半的話，減半那段只算一半，空出來的錢算銀行利息；已經扣買賣成本。價格是還原價，已經換成跟現在元大 App 一樣的尺度（分割、配息都調整過，所以早年的價格會很小；00631L 2014 年 10 月上市前是用 2 倍 0050 模擬的）；TQQQ 的價格欄是 QQQ（看訊號用的），報酬是 TQQQ 的（2010 年上市前用 3 倍 QQQ 模擬）。資料到 ${esc(STAT.end)}${live ? `；之後 00631L 現在是 <b>${stateName(live.stateNow)}</b>${live.last_change ? `（${esc(live.last_change.date)} ${stateName(live.last_change.from)} → ${stateName(live.last_change.to)}）` : ""}，看「穩金組合」頁` : ""}。</div></details></div>`;
+  el.innerHTML = h;
+  el.querySelectorAll("[data-h]").forEach(c => c.addEventListener("change", () => { const n = histOpt(); n[c.dataset.h] = [...el.querySelectorAll(`[data-h="${c.dataset.h}"]:checked`)].map(x => x.value); LS.set("hopt", n); renderHist(); }));
+  el.querySelectorAll("[data-hs]").forEach(b => b.addEventListener("click", () => { const n = histOpt(); const v = b.dataset.v; n[b.dataset.hs] = v === "true" ? true : v === "false" ? false : v; LS.set("hopt", n); renderHist(); }));
+  if (!window.Chart) return;
+  // 圖 1：組合曲線＋進出場標記
+  const ix = Hs.d.map((d, i) => d >= p0 && d <= p1 ? i : -1).filter(i => i >= 0); const labels = ix.map(i => Hs.d[i]);
+  const wk = d => { let lo = 0, hi = ix.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (labels[m] < d) lo = m + 1; else hi = m; } return lo; };
+  const sets = [];
+  for (const [k, n, c, sig] of HC) {
+    if (!o.sel.includes(k)) continue; const col = cssVar(c); const base = Hs.eq[k][ix[0]];
+    const ys = ix.map(i => Hs.eq[k][i] / base);
+    sets.push({ type: "line", label: n, data: ys, borderColor: col, backgroundColor: col, pointRadius: 0, borderWidth: 2, order: 2 });
+    if (!o.mk) continue;
+    for (const sg of sig) {
+      const evs = Hs.ev[sg].filter(e => e.d >= p0 && e.d <= p1);
+      const mk = (f, lab, color, style, rot) => { const pts = evs.filter(f).map(e => { const j = wk(e.d); return { x: labels[j], y: ys[j], e }; });
+        if (pts.length) sets.push({ type: "scatter", label: `${n}・${sg === "TW50h" ? "00631L" : "TQQQ"}${lab}`, data: pts, pointStyle: style, rotation: rot, pointRadius: 6, pointHoverRadius: 8, backgroundColor: color, borderColor: sg === "TQQQ200" ? cssVar("--us") : color, borderWidth: sg === "TQQQ200" ? 2 : 1, order: 1, mk: true }); };
+      mk(e => e.t > e.f && e.t === 1 && e.f === 0, "進場", cssVar("--pos"), "triangle", 0);
+      mk(e => (e.t === 0.5 || (e.f === 0.5 && e.t === 1)) || (e.f === 0 && e.t === 0.5), "減半／加回", cssVar("--warn-fg"), "rectRot", 0);
+      mk(e => e.t === 0, "出場", cssVar("--neg"), "triangle", 180);
+    }
+  }
+  if (charts["c-hist"]) charts["c-hist"].destroy();
+  charts["c-hist"] = new Chart($("#c-hist"), { data: { labels, datasets: sets },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "nearest", intersect: true },
+      scales: { x: { type: "category", ticks: { maxTicksLimit: 6, color: cssVar("--muted") }, grid: { display: false } },
+        y: { type: o.log ? "logarithmic" : "linear", ticks: { color: cssVar("--muted"), callback: v => o.log ? (Number.isInteger(Math.log10(v)) || [2, 5].includes(+String(v)[0]) ? v + "x" : "") : v.toFixed(1) + "x" }, grid: { color: cssVar("--line") } } },
+      plugins: { legend: { labels: { color: cssVar("--fg"), boxWidth: 12, filter: it => !sets[it.datasetIndex].mk } },
+        tooltip: { callbacks: { label: c => { const e = c.raw && c.raw.e; return e ? `${c.dataset.label}：${e.d} 收 ${fmt(e.px, 2)}（${stateName(e.f)} → ${stateName(e.t)}）` : `${c.dataset.label}: ${(+c.parsed.y).toFixed(2)}x`; } } } } } });
+  // 圖 2：每次賺賠
+  if (charts["c-trade"]) charts["c-trade"].destroy();
+  const tl = [...tlist].reverse();
+  charts["c-trade"] = new Chart($("#c-trade"), { type: "bar", data: { labels: tl.map(t => t.in), datasets: [{ label: "每次報酬", data: tl.map(t => t.ret * 100),
+      backgroundColor: tl.map(t => t.ret > 0 ? cssVar("--pos") : cssVar("--neg")), borderColor: tl.map(t => t.k === "TQQQ200" ? cssVar("--us") : "transparent"), borderWidth: tl.map(t => t.k === "TQQQ200" ? 2 : 0) }] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false,
+      scales: { x: { ticks: { maxTicksLimit: 6, color: cssVar("--muted") }, grid: { display: false } }, y: { ticks: { color: cssVar("--muted"), callback: v => v + "%" }, grid: { color: cssVar("--line") } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => { const t = tl[c[0].dataIndex]; return `${t.k === "TW50h" ? "00631L" : "TQQQ"} ${t.in} → ${t.open ? "還抱著" : t.out}（${t.days} 天）`; }, label: c => `報酬 ${spct(tl[c.dataIndex].ret)}` } } } } });
 }
 
 /* ---------------- 說明 ---------------- */
