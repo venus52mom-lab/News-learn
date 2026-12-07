@@ -339,6 +339,97 @@ function whyNow(sl) {
     ({ 1: `全倉；收盤跌到 ${fmt(lv.stop, 2)} 以下就減碼／出場`, 0.5: `半倉；收盤跌破 20 日線（約 ${fmt(lv.ma20, 2)}）就全部出場` }[e] || `空手；收盤站上 20 日線（約 ${fmt(lv.ma20, 2)}）就進場`);
 }
 
+/* ---------------- 今天要做什麼：一步一步（錢從哪裡來、到哪裡去） ---------------- */
+const ACCT = { TW50h: "tw", T50h: "tw", GOLD: "us", QQQh: "us", TQQQ200: "us" };
+function tradeSteps(trades, note) {
+  // trades: [{key, sym, amt(台幣，+買 −賣), sh, cashOnly}]
+  const f = fx(); const sells = trades.filter(t => t.amt < 0 && !t.cashOnly), buys = trades.filter(t => t.amt > 0 && !t.cashOnly);
+  const twIn = -sells.filter(t => ACCT[t.key] === "tw").reduce((a, t) => a + t.amt, 0), usIn = -sells.filter(t => ACCT[t.key] === "us").reduce((a, t) => a + t.amt, 0);
+  const twOut = buys.filter(t => ACCT[t.key] === "tw").reduce((a, t) => a + t.amt, 0), usOut = buys.filter(t => ACCT[t.key] === "us").reduce((a, t) => a + t.amt, 0);
+  const usNet = usOut - usIn;     // >0：要從台幣帳戶匯進複委託；<0：複委託多出來的美元換回台幣
+  const L = [];
+  const line = t => `<b>${t.amt > 0 ? "買" : "賣"} ${esc(t.sym)}</b> 約 <b class="num">${t.sh != null ? fmt(Math.abs(t.sh)) : "—"}</b> 股（${wan(Math.abs(t.amt))}）`;
+  if (sells.length) {
+    const tw = sells.filter(t => ACCT[t.key] === "tw"), us = sells.filter(t => ACCT[t.key] === "us");
+    if (tw.length) L.push(`<b>台股先賣</b>（元大 App「下單 → 證券」，9:00 開盤，市價或略低於昨天收盤的限價；不足 1 張用盤中零股）：${tw.map(line).join("、")}。錢 <b>T+2</b>（第三個交易日）進台幣交割帳戶。`);
+    if (us.length) L.push(`<b>美股先賣</b>（元大 App「複委託」，白天下預約單，晚上美股開盤成交）：${us.map(line).join("、")}。美元 <b>T+1</b> 進複委託帳戶。`);
+  }
+  if (usNet > 1000) L.push(`<b>搬錢：台幣 → 美元</b>。從台幣交割帳戶轉約 <b class="num">${wan(usNet)}</b>（約 ${fmt(usNet / f)} 美元）到複委託：App「複委託 → 換匯」換成美元。${twIn > 0 ? "台股賣出的錢要等 T+2 入帳後才能換。" : ""}美股買單要<b>錢先到</b>才能下。`);
+  if (usNet < -1000) L.push(`<b>搬錢：美元 → 台幣</b>。複委託多出約 <b class="num">${fmt(-usNet / f)}</b> 美元（${wan(-usNet)}），等 T+1 入帳後在「複委託 → 換匯」換成台幣，再「出金」轉回台幣交割帳戶（多半再 1–2 個工作天）。${twOut > 0 ? "台股的買單可以同一天先下（台股是 T+2 才扣款），只要扣款那天帳戶有錢就好。" : ""}`);
+  if (buys.length) {
+    const tw = buys.filter(t => ACCT[t.key] === "tw"), us = buys.filter(t => ACCT[t.key] === "us");
+    if (tw.length) L.push(`<b>台股買進</b>（9:00 開盤，市價或略高於昨天收盤的限價）：${tw.map(line).join("、")}。用台幣交割帳戶的錢${twIn > 0 ? "（同一天賣出的錢 T+2 入帳，剛好抵扣款，可以同一天賣和買）" : ""}。`);
+    if (us.length) L.push(`<b>美股買進</b>（複委託預約單，美元到位後下）：${us.map(line).join("、")}。`);
+  }
+  const cashMv = trades.filter(t => t.cashOnly && Math.abs(t.amt) > 1000);
+  for (const t of cashMv) L.push(`${esc(t.sym)}：${t.amt > 0 ? "<b>補進</b>" : "<b>拿出</b>"} <b class="num">${wan(Math.abs(t.amt))}</b>${t.amt > 0 ? "（用上面賣出換回的台幣，放在台幣交割帳戶，算 00631L 的錢；等進場訊號再用，不要拿去買別的）" : "（從 00631L 等進場的現金裡拿，用來補其他部位）"}。`);
+  L.push(`<b>記帳</b>：每一筆買賣都到「穩金組合」頁的交易紀錄記下來（股數、成交價、手續費、美股要填匯率），網頁才會用你真正的持股算下一次。`);
+  return `<ol class="rules small" style="margin-top:6px">${L.map(x => `<li>${x}</li>`).join("")}</ol>${note ? `<div class="muted small">${note}</div>` : ""}`;
+}
+function rebalPlan(sls, C, H) {
+  if (!H || !(C.total > 0)) return null;
+  const T = C.total; const out = [];
+  for (const sl of sls) {
+    const val = sl.key === "TW50h" ? (H.v.TW50h || 0) + (H.v.cash || 0) : (H.v[sl.key] || 0);   // 00631L 部位＝股票＋它等進場的現金
+    const tgt = T * sl.w, dev = tgt ? val / tgt - 1 : 0, hit = Math.abs(dev) > sl.band;
+    out.push({ sl, val, tgt, dev, hit, lo: sl.w * (1 - sl.band), hi: sl.w * (1 + sl.band) });
+  }
+  const trades = [];
+  for (const o of out) if (o.hit) {
+    const d = o.tgt - o.val, P = priceOf(o.sl);
+    if (o.sl.key === "TW50h") {
+      const st = o.sl.stateNow;
+      if (st > 0) trades.push({ key: "TW50h", sym: "00631L", amt: d * st, sh: toShares(o.sl, d * st) });
+      if (st < 1) trades.push({ key: "TW50h", sym: "00631L 等進場的現金", amt: d * (1 - st), cashOnly: true });
+    } else trades.push({ key: o.sl.key, sym: P.sym, amt: d, sh: toShares(o.sl, d) });
+  }
+  if ((H.v.TQQQ200 || 0) > 1000) trades.push({ key: "TQQQ200", sym: "TQQQ（舊組合，全部賣掉）", amt: -H.v.TQQQ200, sh: -(H.h.tq || 0) });
+  return { out, trades, any: trades.length > 0 };
+}
+function planCard(sls, C, H, sig, where) {
+  const t = today(), ym = t.slice(0, 7), dd = +t.slice(8, 10);
+  const ack = LS.get("ack", {});
+  let h = `<div class="card" style="margin-top:12px" id="plan-${where}"><h3>今天要做什麼（一步一步）</h3>`;
+  if (!H) return h + `<div class="small">要先在「穩金組合」頁輸入持股或記交易紀錄，網頁才知道你現在有多少，才能算「賣哪個、搬多少錢、買哪個」。</div></div>`;
+  let did = false;
+  // ① 訊號（只有 00631L 會有）
+  for (const s of sig.filter(x => !x.acked)) {
+    const sl = s.sl, tgt = C.total * sl.w * s.ch.to, cur = H.v[sl.key] || 0, d = tgt - cur;
+    if (Math.abs(d) < Math.max(3000, tgt * 0.02)) continue;
+    did = true;
+    const trades = [{ key: sl.key, sym: "00631L", amt: d, sh: toShares(sl, d) }];
+    let note = "";
+    if (d > 0) {
+      const cash = H.v.cash || 0;
+      if (cash < d * 0.98) {
+        const short = d - cash;
+        note = `⚠ 台幣帳戶現金約 ${wan(cash)}，比要買的少 ${wan(short)}。先用現有的現金買（約 ${fmt(toShares(sl, cash))} 股），差的部分等月初調比例時，從超出目標的部位補（下面「月初預覽」會算）。`;
+        trades[0].amt = cash; trades[0].sh = toShares(sl, cash);
+      }
+    } else note = "賣出的錢留在台幣交割帳戶，屬於 00631L 這個部位；等下次進場訊號再買回來，<b>不要拿去買黃金、QQQ 或 0050</b>。";
+    h += `<div class="banner ${d > 0 ? "ok" : "bad"}" style="margin-top:8px"><b>① 00631L 訊號：${stateName(s.ch.from)} → ${stateName(s.ch.to)}</b>（${esc(s.ch.date)} 收盤）。目標 ${wan(tgt)}，你現在有 ${wan(cur)}。下一個台股交易日開盤：${tradeSteps(trades, note)}</div>`;
+  }
+  // ② 月初調比例
+  const RP = rebalPlan(sls, C, H); const rid = "reb:" + ym;
+  const isWin = dd <= 7;
+  if (RP) {
+    const tbl = `<div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>部位</th><th class="r">現在</th><th class="r">目標</th><th class="r">偏離</th><th>容許範圍</th><th></th></tr>${RP.out.map(o => `<tr><td>${esc(SHORT[o.sl.key])}${o.sl.key === "TW50h" ? `<span class="muted">（含等進場的現金）</span>` : ""}</td><td class="r num">${wan(o.val)}</td><td class="r num">${wan(o.tgt)}</td><td class="r num ${o.hit ? "neg" : ""}">${spct(o.dev)}</td><td class="num">${pct(o.lo, 1)}–${pct(o.hi, 1)}</td><td>${o.hit ? "<b class='neg'>要調</b>" : "✓"}</td></tr>`).join("")}</table></div>`;
+    if (RP.any && isWin && !ack[rid]) {
+      did = true;
+      h += `<div class="banner warn" style="margin-top:8px"><b>② 月初調比例（這個月第一個交易日做；${ym} 還沒做）</b>：有部位超出容許範圍，只調超出的那幾個，其他不動。${tbl}<b>照這個順序做：</b>${tradeSteps(RP.trades, "先賣、等錢到、需要時換匯，最後再買。美股買單一定要等美元到帳。")}
+        <div class="row" style="margin-top:8px"><button class="btn sm ghost" data-reb="${rid}">我這個月已經調完了</button></div></div>`;
+    } else {
+      h += `<details style="margin-top:8px" ${RP.any && !isWin ? "open" : ""}><summary>② 月初預覽：${RP.any ? `<span class="neg">現在有部位超出範圍，下個月第一個交易日要調</span>` : "目前都在範圍內，月初不用調"}${ack[rid] ? "（這個月已經調過）" : ""}</summary>${tbl}
+        ${RP.any ? `<div class="small" style="margin-top:6px"><b>如果月初還是這樣，要這樣做：</b></div>${tradeSteps(RP.trades, "實際以月初那天的價格為準，網頁那天會重新算。")}` : `<div class="muted small">每個月第一個交易日會自動檢查一次。00631L 容許 ±8%，黃金、QQQ、0050 容許 ±15%（相對目標）。</div>`}</details>`;
+    }
+  }
+  if (!did) h += `<div class="banner ok" style="margin-top:8px">今天什麼都不用做。${sls.find(x => x.key === "TW50h") ? `00631L 現在是<b>${stateName(sls.find(x => x.key === "TW50h").stateNow)}</b>，` : ""}等訊號或下個月第一個交易日再看。</div>`;
+  return h + `<div class="muted small" style="margin-top:6px">依據：${esc(C.from)}；價格用最新收盤，實際成交價會有一點差。台股 T+2、美股 T+1 交割；複委託買美股要先有美元。</div></div>`;
+}
+function bindPlan(rerender) {
+  document.querySelectorAll("[data-reb]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.reb] = 1; LS.set("ack", a); rerender(); }));
+}
+
 /* ---------------- 總覽 ---------------- */
 function renderHome() {
   const el = $("#p-home");
@@ -382,9 +473,9 @@ function renderHome() {
   const t = today(); const mo = +t.slice(5, 7); const dd = +t.slice(8, 10);
   const oo = orders(sls, C.total, H);
   const bandHit = H ? oo.filter(o => !o.ph && o.sl.stateNow > 0 && o.tgt > 0 && Math.abs(o.cur / o.tgt - 1) > (o.sl.band || 0.1)) : [];
-  if (dd <= 5 && bandHit.length) h += `<div class="banner info">📅 <b>月初調比例</b>：${bandHit.map(o => `${esc(SHORT[o.sl.key])} 偏離 ${spct(o.cur / o.tgt - 1)}`).join("、")}（超過門檻）。到「穩金組合」頁看要買賣多少。</div>`;
+  void bandHit;
   if (mo === 1) h += `<div class="banner info">💰 <b>一月是領錢月</b>：到「提領」頁看今年可以領多少、從哪一腳拿。</div>`;
-  if (!sig.length && !near.length && !st.list.length) h += `<div class="banner ok">今天沒有新訊號，什麼都不用做。</div>`;
+  h += planCard(sls, C, H, sig, "home");
 
   // 最新價格
   const PX = [["00631L", "00631L", "元"], ["GLDM", "GLDM 黃金", "美元"], ["QQQ", "QQQ", "美元"], ["0050", "0050", "元"]];
@@ -409,6 +500,7 @@ function renderHome() {
   h += compareCard("home");
   el.innerHTML = h;
   el.querySelectorAll("[data-ack]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.ack] = 1; LS.set("ack", a); renderHome(); }));
+  bindPlan(renderHome);
   $("#b-home").hidden = !sig.some(s => !s.acked);
   drawCompare("home");
 }
@@ -421,6 +513,7 @@ function renderTmg() {
   const st = staleList();
   const hv = LS.get("hold", {}) || {};
   let h = `<h2>穩金組合：00631L 回撤出場 37%／黃金 37%／QQQ 長抱 21%／0050 長抱 5%</h2>`;
+  h += planCard(sls, C, H, newSignals(sls), "tmg");
   if (st.list.length) h += `<div class="banner warn"><b>⚠ 資料有缺：</b>${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}。
     自動更新還會再試；急的話請到元大 App 查收盤價，填在下面「<a href="#tmg" onclick="setTimeout(()=>document.getElementById('data-card').scrollIntoView(),50)">手動補資料</a>」，網頁會用一樣的規則幫你算。</div>`;
   // 子策略卡
@@ -496,6 +589,7 @@ function renderTmg() {
   $("#hold-clear").addEventListener("click", () => { LS.set("hold", null); renderTmg(); });
   bindDataCard(renderTmg);
   bindJournal();
+  bindPlan(renderTmg);
   lineChart("c-tmg", [{ label: "穩金組合（紙上）", data: B.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--gold") }].concat(TMG && !TMG.error ? [{ label: "台美金三腳（紙上）", data: TMG.eq.map(x => ({ x: x[0], y: x[1] })), color: cssVar("--us") }] : []), false);
   drawCompare("tmg");
 }
