@@ -787,6 +787,7 @@ function renderWd() {
   const yf = $("#yrec-f");
   if (yf) { yf.addEventListener("submit", e => { e.preventDefault(); const f = new FormData(yf); LS.set("yrec", { y: +today().slice(0, 4) - 1, v0: +f.get("v0"), v1: +f.get("v1"), dep: +f.get("dep") || 0, wd: +f.get("wd") || 0 }); renderWd(); });
     $("#yrec-clear").addEventListener("click", () => { LS.set("yrec", null); renderWd(); }); }
+  el.querySelectorAll("[data-arv]").forEach(b => b.addEventListener("click", () => { LS.set("arv", b.dataset.arv); renderWd(); }));
 }
 /* ---------------- 照去年實際賺多少，算今年每月可以領多少（不用平行宇宙） ---------------- */
 const AR = { base: 0.05, good: 1.25, bad: 0.75, vbad: 0.5 };      // 一年領「今年初資產」的 5%；好年 ×1.25、小虧 ×0.75、大虧 ×0.5；低於本金 8 成停領
@@ -842,6 +843,50 @@ function arHistory() {                                   // 用穩金組合 20 �
     ${rows.map(([Y, a, b]) => `<tr><td>${Y}</td><td class="r num">${fmt(a.v, 2)} 倍</td><td class="r num">${fmt(b.v, 2)} 倍</td><td class="r num">${fmt(b.got * 1e6)}</td><td class="r num ${b.mn < 0.8 ? "neg" : ""}">${fmt(b.mn, 2)} 倍</td></tr>`).join("")}</table></div>
     <div class="muted small">結果：每一個開始年份 10 年後都還保本（最差是 2007 年開始，剛好碰上金融海嘯）。照歷史，最多領到 7% 也還保本；我訂 5% 是因為過去 20 年報酬偏高（後 7 年年化 27%），未來不一定這麼好，留安全空間。</div></details>`;
 }
+// 一月提領：照你現在的持股，算「賣哪個、賣多少」
+function arPlan(yearAmt, H) {
+  const sls = sleevesNow();
+  const ex = !(H && H.v.total > 0);
+  const tot = ex ? 5_000_000 : H.v.total;
+  const cur = k => ex ? tot * (sls.find(x => x.key === k) || { w: 0 }).w * ((sls.find(x => x.key === k) || {}).stateNow ?? 1) : (H.v[k] || 0);
+  const cash = ex ? tot - sls.reduce((a, sl) => a + cur(sl.key), 0) : H.v.cash;
+  const left = tot - yearAmt;
+  const rows = sls.map(sl => { const tgt = left * sl.w * sl.stateNow; const c = cur(sl.key); const P = priceOf(sl); const d = c - tgt;
+    const sh = P.p ? Math.abs(d) / (P.p * (P.ccy === "美元" ? fx() : 1)) : null; return { sl, c, tgt, d, sh, P }; });
+  const cashTgt = left - rows.reduce((a, r) => a + r.tgt, 0);
+  return { ex, tot, cash, left, rows, cashTgt, extra: !ex ? (H.v.TQQQ200 || 0) : 0 };
+}
+function arHow(c, cap, H) {
+  const v = LS.get("arv", "flex"); const m = v === "flex" ? c.flexM : c.fixedM; const yearAmt = m * 12;
+  const P = arPlan(yearAmt, H); const Y = +today().slice(0, 4);
+  const sells = P.rows.filter(r => r.d > Math.max(3000, r.tgt * 0.02)), buys = P.rows.filter(r => -r.d > Math.max(3000, r.tgt * 0.02));
+  const seg = `<span class="seg">${[["flex", "好年多領壞年少領版"], ["fixed", "穩定版"]].map(([k, lab]) => `<button type="button" class="${v === k ? "on" : ""}" data-arv="${k}">${lab}</button>`).join("")}</span>`;
+  return `<div class="card" style="margin-top:12px;background:var(--bg)"><h3>一月怎麼領：一步一步</h3>
+    <div class="row small" style="margin-bottom:6px">用哪一版：${seg}</div>
+    <div>今年每月 <b class="num">${fmt(m)}</b> 元 → <b>今年要領的總額 ${fmt(yearAmt)} 元</b>（一次領出一整年）。${P.ex ? `<span class="muted small">下面的股數是用「500 萬、照目標比例持有」的範例算的；你記了交易紀錄或填了持股，就會換成你的。</span>` : ""}</div>
+    <ol class="rules" style="margin-top:8px">
+      <li><b>12 月最後一個交易日收盤後：記下年底資產。</b>
+        ${journal().length ? "你有記交易紀錄，網頁每天會自動記總資產，這天打開控制台一次就好。" : "打開元大 App，把「台股庫存市值＋複委託庫存市值（換成台幣）＋兩個帳戶的現金」加起來，填到上面「自己填去年的數字」的「去年底資產」；也填去年初資產、去年存入和領出。"}</li>
+      <li><b>元旦假期（1 月 1 日～第一個交易日前）：決定今年領多少。</b>打開這一頁，看上面的金額。去年是好年還是壞年，網頁已經幫你判斷好了；照表選一版，今年總額＝每月 × 12。</li>
+      <li><b>1 月第一個交易日（${Y + 1} 年起每年這天；也是月初調比例的日子）：賣股票湊出今年的錢。</b>
+        <ul>
+          <li><b>現金不能全拿</b>：帳戶裡現在約 ${wan(P.cash)} 現金，大部分是 00631L 半倉或空手時留著、等進場訊號要買回來的錢；照比例可以拿的只有 <b>${wan(Math.max(0, P.cash - P.cashTgt))}</b>（下表「現金」那列的差額）。</li>
+          <li>其他的錢從各部位賣，<b>超出目標多的賣多一點</b>。網頁用「領完以後的總資產 ${wan(P.left)}」重新算每個部位的目標，賣多的、補少的，一次做完，同時就是今年的再平衡：
+            <div class="tw"><table class="tbl small" style="margin-top:4px"><tr><th>部位</th><th class="r">現在</th><th class="r">領完後目標</th><th>要做的事</th></tr>
+            ${P.rows.map(r => `<tr><td>${esc(SHORT[r.sl.key])}${r.sl.stateNow < 1 ? `（${stateName(r.sl.stateNow)}）` : ""}</td><td class="r num">${wan(r.c)}</td><td class="r num">${wan(r.tgt)}</td><td>${Math.abs(r.d) < Math.max(3000, r.tgt * 0.02) ? "不用動" : `${r.d > 0 ? "賣" : "買"} 約 <b>${fmt(r.sh)}</b> 股（${wan(Math.abs(r.d))}）`}</td></tr>`).join("")}
+            <tr><td>現金</td><td class="r num">${wan(P.cash)}</td><td class="r num">${wan(P.cashTgt)}</td><td class="muted">00631L 沒買的那份</td></tr>
+            <tr><td><b>領出</b></td><td></td><td class="r num"><b>${wan(yearAmt)}</b></td><td class="muted">轉去生活費帳戶</td></tr></table></div>
+            ${P.extra > 1000 ? `<div class="small neg">你還有 TQQQ ${wan(P.extra)}，也一起賣掉，算在現金裡。</div>` : ""}
+            <div class="small muted">只想領錢、不想順便調比例的話：照表只做「賣」的那幾列、跳過「買」也可以，但比例會慢慢跑掉。</div></li>
+          <li><b>台股（00631L、0050）</b>：9:00 開盤在元大 App「下單 → 證券」賣出，價格選市價或略低於前一天收盤；不足 1 張的用盤中零股。<b>T+2</b>（第三個交易日）錢才進交割帳戶。</li>
+          <li><b>美股（GLDM、QQQ）</b>：白天在「複委託」下預約賣單，晚上美股開盤成交；<b>T+1</b> 美元進複委託帳戶 →「複委託 → 換匯」換成台幣 →「出金」轉回台幣交割帳戶（通常再 1–2 個工作天）。</li></ul></li>
+      <li><b>錢都到齊後（大約 1 月第一週結束）：整筆轉到生活費帳戶。</b>開一個跟交割帳戶分開的活存或定存，把今年總額 ${wan(yearAmt)} 一次轉過去。這樣年中股市怎麼跌，都不影響今年的生活費。</li>
+      <li><b>在交易紀錄記帳。</b>到「穩金組合」頁的交易紀錄：每一筆賣出記成「賣出」，再記一筆「提領資金」${fmt(yearAmt)} 元。明年一月網頁才算得出去年真正賺多少（領出的錢會自動加回去，不會被算成虧損）。</li>
+      <li><b>之後每個月（例如每月 5 號）：從生活費帳戶轉 ${fmt(m)} 元給自己。</b>可以在網銀設定每月自動轉帳，之後就不用管。</li>
+      <li><b>年中都不再賣股票領錢。</b>臨時要用錢，先用<b>預備金</b>（另外放 6–12 個月生活費的活存，不算在這 ${wan(cap)} 裡）。年中大跌也不改今年的金額，明年一月再依去年的結果調整。</li>
+      <li><b>停領的年（資產低於本金 8 成）：</b>1 月不賣股票、不領錢，用預備金過這一年；之後遇到好年，多領的部分先把預備金補滿。</li></ol>
+    <div class="muted small">稅和費用：賣台股 ETF 證交稅 0.1%＋手續費；複委託有手續費和換匯價差。美股賣出的價差對台灣人不課美國稅，但屬於海外所得，一年超過 100 萬要在 5 月報稅時申報最低稅負（基本所得額有幾百萬的免稅額，一般不用繳，但要申報）；金額大的那年，可以問一下會計師或國稅局確認。</div></div>`;
+}
 function actualCard(cfg, cap, H) {
   const d = lastYearData(cap, H); const man = LS.get("yrec", null) || {};
   const ex = [["好年", 5_000_000, 6_500_000], ["普通年", 5_000_000, 5_800_000], ["壞年", 5_000_000, 4_500_000]];
@@ -850,7 +895,7 @@ function actualCard(cfg, cap, H) {
     const c = arCalc(d, cap);
     top = `<div class="banner ${c.k.cls} big" style="margin-top:8px"><div class="t">今年每月可以領：穩定版 ${fmt(c.fixedM)} 元／好年多領壞年少領版 ${fmt(c.flexM)} 元</div>
       <div>${d.Y} 年賺 <b class="num">${wan(c.P)}</b>（${spct(c.g)}）→ ${esc(c.k.t)}。今年初資產 ${wan(c.A)}。${d.est ? "<b>這是估計</b>：" : "資料來源："}${esc(d.from)}。</div></div>`;
-    body = arSteps(d, c, cap);
+    body = arSteps(d, c, cap) + arHow(c, cap, H);
   }
   return `<div class="card" style="margin-top:12px"><h3>照去年實際賺多少，算今年每月可以領多少</h3>
     <div class="muted small">這個算法<b>不用平行宇宙</b>：每年一月看「去年底的資產」和「去年賺多少」決定今年領多少。資產漲了就多領、跌了就少領，所以不容易領光。本金用上面填的 ${wan(cap)}。</div>
