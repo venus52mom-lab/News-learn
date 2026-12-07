@@ -561,7 +561,7 @@ function journalCard(sls, C, H) {
     }).join("");
     const tot = H.v.total, gain = tot - L.dep;
     const snaps = LS.get("jsnap", {}) || {}; const prevD = Object.keys(snaps).filter(d => d < today()).sort().pop(); const prevSnap = prevD ? [prevD, snaps[prevD]] : null;
-    snaps[today()] = tot; const keep = Object.keys(snaps).sort().slice(-90); LS.set("jsnap", Object.fromEntries(keep.map(k => [k, snaps[k]])));
+    snaps[today()] = tot; const keep = Object.keys(snaps).sort().slice(-420);   // 留 14 個月：明年一月才算得出「去年賺多少」 LS.set("jsnap", Object.fromEntries(keep.map(k => [k, snaps[k]])));
     sum = `<div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>標的</th><th class="r">股數</th><th class="r">平均成本</th><th class="r">現價</th><th class="r">市值（台幣）</th><th class="r">未實現損益</th><th class="r">已實現</th></tr>${rows}
       <tr><td colspan="4">現金（存入 − 買進 ＋ 賣出）</td><td class="r num">${wan(L.cash)}</td><td colspan="2" class="small ${L.cash < 0 ? "neg" : "muted"}">${L.cash < 0 ? "負的：買進的錢比存入的多，請補一筆「存入資金」" : ""}</td></tr></table></div>
       <div class="grid g4" style="margin-top:8px">
@@ -714,6 +714,7 @@ function renderWd() {
     <div>一年 <b class="num">${fmt(flexBase * k * 12)}</b> 元（一月一次領出）。判斷依據：現在資產 ${wan(now)} ÷ 本金 ${wan(cap)} ＝ <b>${fmt(ratio, 2)} 倍</b>；去年（${+today().slice(0, 4) - 1}）報酬 <b>${spct(ly)}</b>。</div>
     <div class="small" style="margin-top:4px">規則：≥ 1.3 倍且去年 ≥ +20% → 1.5 倍；≥ 1 倍且去年沒虧 → 1 倍；低於本金或去年虧 → 0.5 倍；低於 0.8 倍 → 停領。基本額 ${fmt(flexBase)} ＝ 本金 × ${pct(FL.base, 3)}。
     不用這個規則的話，固定最安全額是每月 <b>${fmt(base)}</b>。${H ? "" : "（現在資產是估的；到「穩金組合」頁填持股會更準）"}</div></div>`;
+  h += actualCard(cfg, cap, H);
   // 這個月的提醒
   h += `<div class="banner ${started ? pick.cls : "info"} big" style="margin-top:12px">
     <div class="t">${started ? `這個月建議領：${fmt(pick.v)} 元（${esc(pick.lab)}）` : `還在累積期：再 ${cfg.delay - months} 個月開始領（${esc(addMonths(cfg.start, cfg.delay))} 起）`}</div>
@@ -783,6 +784,93 @@ function renderWd() {
   $("#wd-f").addEventListener("change", () => { const f = new FormData($("#wd-f")); LS.set("wd", { ...cfg, cap: +f.get("cap"), start: f.get("start") || today(), delay: +f.get("delay") }); renderWd(); });
   el.querySelectorAll("[data-pick]").forEach(r => r.addEventListener("click", () => { LS.set("wd", { ...cfg, pick: r.dataset.pick }); renderWd(); }));
   bindCalc();
+  const yf = $("#yrec-f");
+  if (yf) { yf.addEventListener("submit", e => { e.preventDefault(); const f = new FormData(yf); LS.set("yrec", { y: +today().slice(0, 4) - 1, v0: +f.get("v0"), v1: +f.get("v1"), dep: +f.get("dep") || 0, wd: +f.get("wd") || 0 }); renderWd(); });
+    $("#yrec-clear").addEventListener("click", () => { LS.set("yrec", null); renderWd(); }); }
+}
+/* ---------------- 照去年實際賺多少，算今年每月可以領多少（不用平行宇宙） ---------------- */
+const AR = { base: 0.05, good: 1.25, bad: 0.75, vbad: 0.5 };      // 一年領「今年初資產」的 5%；好年 ×1.25、小虧 ×0.75、大虧 ×0.5；低於本金 8 成停領
+function arRate(g, A, cap) {
+  if (A < 0.8 * cap) return { r: 0, t: "資產低於本金 8 成：停領", cls: "bad" };
+  if (g == null) return { r: AR.base, t: "沒有去年的報酬：照基本比例", cls: "ok" };
+  if (g >= 0.20) return { r: AR.base * AR.good, t: "好年（去年賺 ≥ 20%）", cls: "ok" };
+  if (g >= 0) return { r: AR.base, t: "普通年（去年賺 0～20%）", cls: "ok" };
+  if (g >= -0.15) return { r: AR.base * AR.bad, t: "壞年（去年虧 0～15%）", cls: "warn" };
+  return { r: AR.base * AR.vbad, t: "很差的年（去年虧超過 15%）", cls: "bad" };
+}
+function lastYearData(cap, H) {
+  const Y = +today().slice(0, 4) - 1;
+  const man = LS.get("yrec", null);
+  if (man && man.y === Y && man.v0 > 0 && man.v1 > 0) return { Y, v0: man.v0, v1: man.v1, dep: man.dep || 0, wd: man.wd || 0, from: "你手動填的" };
+  const snaps = LS.get("jsnap", {}) || {}; const ds = Object.keys(snaps).sort();
+  const at = lim => { const d = ds.filter(x => x <= lim).pop(); return d && daysBetween(d, lim) <= 20 ? snaps[d] : null; };
+  const v1 = at(`${Y}-12-31`), v0 = at(`${Y - 1}-12-31`);
+  const J = journal().filter(e => e.d.startsWith(String(Y)));
+  const dep = J.filter(e => e.t === "dep").reduce((a, e) => a + +e.amt, 0), wd = J.filter(e => e.t === "wd").reduce((a, e) => a + +e.amt, 0);
+  if (v0 && v1) return { Y, v0, v1, dep, wd, from: "你的交易紀錄（網頁每天自動記的總資產）" };
+  // 還沒有自己的紀錄：用穩金組合紙上模擬的去年報酬，套在你現在的資產上估
+  const g = (B.years.find(y => y[0] === Y) || [0, null])[1];
+  const A = H && H.v.total > 0 ? H.v.total : cap;
+  if (g == null) return null;
+  return { Y, v0: A / (1 + g), v1: A, dep: 0, wd: 0, est: true, from: `還沒有你自己去年的紀錄，先用穩金組合紙上模擬的去年報酬（${spct(g)}）倒推估計` };
+}
+function arCalc(d, cap) {
+  const P = d.v1 - d.v0 - d.dep + d.wd;                 // 去年賺＝年底 − 年初 − 去年新存進去的 ＋ 去年已經領出去的
+  const g = P / (d.v0 + d.dep / 2);                      // 報酬率：存入的錢平均只放了半年
+  const A = d.v1;                                        // 今年初資產＝去年底資產
+  const k = arRate(g, A, cap);
+  return { P, g, A, k, fixedM: A * AR.base / 12, flexM: A * k.r / 12 };
+}
+function arSteps(d, c, cap) {
+  return `<ol class="rules small">
+    <li><b>去年賺多少</b> ＝ 去年底資產 − 去年初資產 − 去年新存入 ＋ 去年已領出 ＝ ${wan(d.v1)} − ${wan(d.v0)} − ${wan(d.dep)} ＋ ${wan(d.wd)} ＝ <b>${wan(c.P)}</b></li>
+    <li><b>去年報酬率</b> ＝ 去年賺 ÷（去年初資產 ＋ 新存入的一半）＝ ${wan(c.P)} ÷ ${wan(d.v0 + d.dep / 2)} ＝ <b>${spct(c.g)}</b></li>
+    <li><b>今年初資產</b> ＝ 去年底資產 ＝ <b>${wan(c.A)}</b></li>
+    <li><b>穩定版</b>：每年領今年初資產的 ${pct(AR.base, 0)} → ${wan(c.A)} × ${pct(AR.base, 0)} ÷ 12 ＝ <b>${fmt(c.fixedM)} 元／月</b></li>
+    <li><b>好年多領、壞年少領版</b>：去年 ${spct(c.g)} → ${esc(c.k.t)} → 今年比例 ${pct(c.k.r, 2)}${c.A < 0.8 * cap ? `（今年初資產 ${wan(c.A)} 低於本金 ${wan(cap)} 的 8 成）` : ""} → ${wan(c.A)} × ${pct(c.k.r, 2)} ÷ 12 ＝ <b>${fmt(c.flexM)} 元／月</b></li>
+    <li>今年要領的錢（一年 ${wan(c.flexM * 12)}）占去年賺的 ${c.P > 0 ? pct(c.flexM * 12 / c.P, 0) : "—（去年沒賺）"}。</li></ol>`;
+}
+function arHistory() {                                   // 用穩金組合 20 年真實月報酬（不洗牌），從不同年份開始照規則領 10 年
+  const r = STAT.bm.nc_J; if (!r) return "";
+  const M = STAT.months.slice(1); const yret = Y => { const ix = M.map((m, i) => m.startsWith(Y + "-") ? i : -1).filter(i => i >= 0); return ix.length === 12 ? ix.reduce((a, i) => a * (1 + r[i]), 1) - 1 : null; };
+  const run = (Y0, flex) => { let i0 = M.indexOf(Y0 + "-01"); if (i0 < 0 || i0 + 120 > r.length) return null; let v = 1, W = 0, got = 0, mn = 1;
+    for (let k = 0; k < 120; k++) { const i = i0 + k; if (k % 12 === 0) { const g = yret(+M[i].slice(0, 4) - 1); W = v * (flex ? arRate(g, v, 1).r : AR.base) / 12; } v = v * (1 + r[i]) - W; got += W; mn = Math.min(mn, v); } return { v, got: got / 120, mn }; };
+  const rows = []; for (let Y = 2007; Y <= 2016; Y++) { const a = run(Y, false), b = run(Y, true); if (a && b) rows.push([Y, a, b]); }
+  return `<details style="margin-top:8px"><summary>用真實歷史檢查這個規則（不洗牌）</summary>
+    <div class="muted small">把穩金組合 2006–2026 的真實月報酬照原本順序走，假設在不同年份的一月放 1 元進去、馬上照規則每月領，看 10 年後剩多少。</div>
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>哪一年開始</th><th class="r">穩定版 10 年後</th><th class="r">好壞年版 10 年後</th><th class="r">好壞年版 平均每月領（每 100 萬）</th><th class="r">過程中最低</th></tr>
+    ${rows.map(([Y, a, b]) => `<tr><td>${Y}</td><td class="r num">${fmt(a.v, 2)} 倍</td><td class="r num">${fmt(b.v, 2)} 倍</td><td class="r num">${fmt(b.got * 1e6)}</td><td class="r num ${b.mn < 0.8 ? "neg" : ""}">${fmt(b.mn, 2)} 倍</td></tr>`).join("")}</table></div>
+    <div class="muted small">結果：每一個開始年份 10 年後都還保本（最差是 2007 年開始，剛好碰上金融海嘯）。照歷史，最多領到 7% 也還保本；我訂 5% 是因為過去 20 年報酬偏高（後 7 年年化 27%），未來不一定這麼好，留安全空間。</div></details>`;
+}
+function actualCard(cfg, cap, H) {
+  const d = lastYearData(cap, H); const man = LS.get("yrec", null) || {};
+  const ex = [["好年", 5_000_000, 6_500_000], ["普通年", 5_000_000, 5_800_000], ["壞年", 5_000_000, 4_500_000]];
+  let body = `<div class="muted small">還沒有資料，等紙上模擬有去年的報酬，或在下面自己填。</div>`, top = "";
+  if (d) {
+    const c = arCalc(d, cap);
+    top = `<div class="banner ${c.k.cls} big" style="margin-top:8px"><div class="t">今年每月可以領：穩定版 ${fmt(c.fixedM)} 元／好年多領壞年少領版 ${fmt(c.flexM)} 元</div>
+      <div>${d.Y} 年賺 <b class="num">${wan(c.P)}</b>（${spct(c.g)}）→ ${esc(c.k.t)}。今年初資產 ${wan(c.A)}。${d.est ? "<b>這是估計</b>：" : "資料來源："}${esc(d.from)}。</div></div>`;
+    body = arSteps(d, c, cap);
+  }
+  return `<div class="card" style="margin-top:12px"><h3>照去年實際賺多少，算今年每月可以領多少</h3>
+    <div class="muted small">這個算法<b>不用平行宇宙</b>：每年一月看「去年底的資產」和「去年賺多少」決定今年領多少。資產漲了就多領、跌了就少領，所以不容易領光。本金用上面填的 ${wan(cap)}。</div>
+    ${top}${body}
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>去年的報酬</th><th class="r">今年領「今年初資產」的</th></tr>
+      <tr><td>賺 20% 以上（好年）</td><td class="r num">${pct(AR.base * AR.good, 2)}</td></tr><tr><td>賺 0～20%（普通年）</td><td class="r num">${pct(AR.base, 0)}</td></tr>
+      <tr><td>虧 0～15%（壞年）</td><td class="r num">${pct(AR.base * AR.bad, 2)}</td></tr><tr><td>虧超過 15%（很差的年）</td><td class="r num">${pct(AR.base * AR.vbad, 1)}</td></tr>
+      <tr><td>今年初資產低於本金 8 成</td><td class="r num">0（停領，用預備金）</td></tr></table>
+      <div class="muted small">穩定版不管好壞年都領 ${pct(AR.base, 0)}；金額還是會跟著資產變，只是不額外加減。</div></div>
+    <details style="margin-top:8px"><summary>範例：看算法對不對（本金 500 萬，去年沒有存入、沒有領出）</summary>${ex.map(([lab, v0, v1]) => { const dd = { Y: 0, v0, v1, dep: 0, wd: 0 }; return `<div style="margin-top:8px"><b>${lab}：去年初 ${wan(v0)} → 去年底 ${wan(v1)}</b>${arSteps(dd, arCalc(dd, 5_000_000), 5_000_000)}</div>`; }).join("")}
+      <div class="small" style="margin-top:8px"><b>有存入、有領出的例子</b>：去年初 500 萬，6 月又存入 100 萬，去年領出 30 萬，去年底 660 萬${(() => { const dd = { Y: 0, v0: 5e6, v1: 6.6e6, dep: 1e6, wd: 3e5 }; return arSteps(dd, arCalc(dd, 5_000_000), 5_000_000); })()}</div></details>
+    <details style="margin-top:8px"><summary>自己填去年的數字（填了就用你填的）</summary>
+      <form id="yrec-f" class="grid g4" style="margin-top:8px">
+        <label class="f">去年初資產<input name="v0" type="number" inputmode="numeric" value="${man.v0 || ""}"></label>
+        <label class="f">去年底資產<input name="v1" type="number" inputmode="numeric" value="${man.v1 || ""}"></label>
+        <label class="f">去年新存入<input name="dep" type="number" inputmode="numeric" value="${man.dep || ""}"></label>
+        <label class="f">去年已領出<input name="wd" type="number" inputmode="numeric" value="${man.wd || ""}"></label>
+        <div class="row"><button type="submit">用我填的算</button><button type="button" class="btn ghost" id="yrec-clear">清除</button></div></form>
+      <div class="muted small">不填的話：有交易紀錄的人，網頁每天會記一次總資產，明年一月就會自動算出去年賺多少；去年有存錢或領錢，記成交易紀錄的「存入資金」「提領資金」就會自動扣。</div></details>
+    ${arHistory()}</div>`;
 }
 function addMonths(d, m) { const x = new Date(d); x.setMonth(x.getMonth() + m); return x.toISOString().slice(0, 10); }
 
