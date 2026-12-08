@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-ver="20261208a">
+<html lang="zh-Hant" data-ver="20261208b">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261208a">
+<link rel="stylesheet" href="styles.css?v=20261208b">
 </head>
 <body>
 <div id="app">
@@ -132,6 +132,12 @@
           <div class="seg small" id="orgVidSeg"><button data-v="with">跟人物風景放一起</button><button data-v="own">影片自己一組</button></div>
           <button class="big-btn" id="orgGo" style="margin-top:10px">📥 選照片和影片（可以一次選幾千張）</button>
           <p class="hint" style="margin:6px 0 0">第一次用會下載辨識模型約 7MB（之後就不用）。在相簿選擇畫面，手指按住往下拖可以一次選一大片。</p>
+        </div>
+        <div class="card" style="margin:10px 14px">
+          <p style="margin:0 0 4px;font-weight:800">🔄 影片拆回照片</p>
+          <p class="hint" style="margin:0 0 8px">把照片做成的影片（例如這裡做的、或網路上下載回來的）匯入，自動把<b>每一張不同的照片</b>拆出來，再存到手機「照片」或電腦。</p>
+          <label class="hint" style="display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" id="orgCrop" checked> 自動切掉照片旁邊的模糊背景、黑邊</label>
+          <button class="big-btn" id="orgUnGo">🎞️ 選一支影片來拆</button>
         </div>
         <div id="orgList"></div>
       </div>
@@ -384,13 +390,14 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   <button data-m="org">🗂 相簿整理器<small>幾千張照片自動分成文字、人物風景、敏感照片，各做成一支影片</small></button>
 </div>
 <input type="file" id="orgFile" accept="image/*,video/*" multiple hidden>
+<input type="file" id="orgVidFile" accept="video/*,.mp4,.mov,.m4v,.webm" hidden>
 <div class="org-review" id="orgReview" hidden>
   <div class="rd-top">
     <button class="icon-btn" id="orgRvClose" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="rd-title" id="orgRvTitle"></div>
     <button class="pill-btn" id="orgOne">一張一張看</button>
   </div>
-  <div class="org-tools"><span id="orgSelN">點照片來選取</span><button class="org-b" id="orgAll">全選</button></div>
+  <div class="org-tools"><span id="orgSelN">點照片來選取</span><span style="display:flex;gap:6px"><button class="org-b" id="orgSave">💾 全部存到手機</button><button class="org-b" id="orgAll">全選</button></span></div>
   <div class="org-grid" id="orgGrid"></div>
   <div class="org-bar"><button class="org-b danger" id="orgDel" disabled>🗑 刪除</button><button class="org-b" id="orgMove" disabled>↪ 移到別組</button></div>
   <p class="hint org-tip">點一下選取，長按放大看。</p>
@@ -518,15 +525,15 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   </div>
 </div>
 
-<script src="app.js?v=20261208a"></script>
-<script src="books.js?v=20261208a"></script>
-<script src="lyrics-pick.js?v=20261208a"></script>
-<script src="lyrics.js?v=20261208a"></script>
-<script src="melody.js?v=20261208a"></script>
-<script src="karaoke.js?v=20261208a"></script>
-<script src="studio.js?v=20261208a"></script>
-<script src="organizer-ai.js?v=20261208a"></script>
-<script src="organizer.js?v=20261208a"></script>
-<script src="photo.js?v=20261208a"></script>
+<script src="app.js?v=20261208b"></script>
+<script src="books.js?v=20261208b"></script>
+<script src="lyrics-pick.js?v=20261208b"></script>
+<script src="lyrics.js?v=20261208b"></script>
+<script src="melody.js?v=20261208b"></script>
+<script src="karaoke.js?v=20261208b"></script>
+<script src="studio.js?v=20261208b"></script>
+<script src="organizer-ai.js?v=20261208b"></script>
+<script src="organizer.js?v=20261208b"></script>
+<script src="photo.js?v=20261208b"></script>
 </body>
 </html>

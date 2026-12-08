@@ -626,3 +626,5 @@ label.sheet-item{cursor:pointer}
 .org-viewer .org-b{color:#fff;background:rgba(255,255,255,.16)}
 .org-viewer .org-b.danger{background:#e5243b}.org-viewer .org-b.main{background:#ff3b5c}
 .org-arrow{color:#fff;font-weight:300}
+
+.sheet-item.org-done{opacity:.6}

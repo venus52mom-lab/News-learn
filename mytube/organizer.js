@@ -9,6 +9,7 @@
     sens: { name: '敏感', icon: '🔞' },
     maybe: { name: '待確認', icon: '❓' },
     video: { name: '影片', icon: '🎬' },
+    frames: { name: '拆出來的照片', icon: '🖼️' },
   };
   const orgKey = id => 'org_' + id;
   const O = { list: [], cur: null };
@@ -27,7 +28,7 @@
         const n = p.slides.length;
         return `<div class="org-g"><span class="org-gi">${GROUPS[g].icon}</span><b>${GROUPS[g].name}</b><small>${n} 個</small>
           <button class="org-b" data-a="rev" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>🔎 檢查</button>
-          <button class="org-b main" data-a="make" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>🎬 做成影片</button></div>`;
+          ${g === 'frames' ? `<button class="org-b main" data-a="save" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>💾 存到手機</button>` : `<button class="org-b main" data-a="make" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>🎬 做成影片</button>`}</div>`;
       }).join('');
       return `<div class="org-card"><div class="org-h"><b>${esc(o.name)}</b><button class="more-btn" data-a="more" data-o="${o.id}">${ICON.more}</button></div>${rows}</div>`;
     }).join('');
@@ -40,6 +41,7 @@
     const b = e.target.closest('[data-a]'); if (!b) return;
     const o = O.list.find(x => x.id === b.dataset.o); if (!o) return;
     if (b.dataset.a === 'rev') return review(o, b.dataset.g);
+    if (b.dataset.a === 'save') { const p = await DB.get('kv', projKey(o.groups[b.dataset.g])); if (p) saveSheet(p, p.slides.map(x => x.id)); return; }
     if (b.dataset.a === 'make') { const p = await DB.get('kv', projKey(o.groups[b.dataset.g])); if (p) openEditor(p); return; }
     if (b.dataset.a === 'more') openSheet(`<h4>${esc(o.name)}</h4>
       <button class="sheet-item" data-a="ren">🔤 重新命名</button>
@@ -189,6 +191,7 @@
   function updBar() {
     const n = R.sel.size;
     $('#orgSelN').textContent = n ? `已選 ${n} 張` : '點照片來選取';
+    $('#orgSave').textContent = n ? `💾 存 ${n} 張到手機` : '💾 全部存到手機';
     $('#orgDel').disabled = $('#orgMove').disabled = !n;
     $('#orgAll').textContent = n && n === R.p.slides.length ? '取消全選' : '全選';
   }
@@ -204,6 +207,7 @@
   ['touchend', 'touchmove', 'touchcancel'].forEach(ev => $('#orgGrid').addEventListener(ev, e => { if (pressT === -1 && ev === 'touchend') e.preventDefault(); clearTimeout(pressT); }));
   $('#orgAll').onclick = () => { if (R.sel.size === R.p.slides.length) R.sel.clear(); else R.p.slides.forEach(s => R.sel.add(s.id)); renderGrid(); };
   $('#orgOne').onclick = () => openViewer(0);
+  $('#orgSave').onclick = () => { const ids = R.sel.size ? R.p.slides.filter(s => R.sel.has(s.id)).map(s => s.id) : R.p.slides.map(s => s.id); if (ids.length) saveSheet(R.p, ids); };
   $('#orgRvClose').onclick = () => closeReview();
   function closeReview() { $('#orgReview').hidden = true; $('#orgViewer').hidden = true; if (R.url) URL.revokeObjectURL(R.url); renderOrgHome(); }
   window.addEventListener('popstate', () => { if (!$('#orgReview').hidden) closeReview(); });
@@ -217,7 +221,7 @@
   };
   $('#orgMove').onclick = () => moveSheet([...R.sel], () => { R.sel.clear(); renderGrid(); });
   function moveSheet(ids, after) {
-    const opts = ['people', 'text', 'sens', 'video'].filter(g => g !== R.g && (g !== 'video' || R.o.groups.video));
+    const opts = ['people', 'text', 'sens', 'video', 'frames'].filter(g => g !== R.g && ((g !== 'video' && g !== 'frames') || R.o.groups[g]));
     openSheet(`<h4>把 ${ids.length} 張移到…</h4>${opts.map(g => `<button class="sheet-item" data-a="${g}">${GROUPS[g].icon} ${GROUPS[g].name}</button>`).join('')}<button class="sheet-item" data-a="no">取消</button>`, async g => {
       if (!GROUPS[g]) return;
       await moveIds(ids, g); after?.(); toast(`✅ 已移到「${GROUPS[g].name}」`);
@@ -278,4 +282,196 @@
   let sx = 0;
   $('#orgVStage').addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
   $('#orgVStage').addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); });
+
+  /* ---------------- 存到手機相簿 ----------------
+     iPhone：分享選單的「儲存影像」→ 照片 App（一次一批，iPhone 規定每批都要你按一下）
+     Android／電腦：下載成 ZIP，或一批一批分享到相簿 */
+  async function filesOf(p, ids) {
+    const out = [], base = safeName(p.name).replace(/[・·]/g, '_');
+    let k = 0;
+    for (const id of ids) {
+      const s = p.slides.find(x => x.id === id); if (!s) continue;
+      const b = await DB.get('blobs', photoKey(p.id, id)); if (!b) continue;
+      k++;
+      const ext = s.kind === 'video' ? ((b.name || '').match(/\.(\w{2,4})$/)?.[1] || 'mp4') : 'jpg';
+      out.push(new File([b], `${base}_${String(k).padStart(4, '0')}.${ext}`, { type: b.type || (ext === 'jpg' ? 'image/jpeg' : 'video/mp4') }));
+    }
+    return out;
+  }
+  async function saveSheet(p, ids) {
+    const files = await filesOf(p, ids);
+    if (!files.length) return toast('沒有可以存的照片');
+    const BATCH = isIOS() ? 20 : 40, batches = [];
+    for (let i = 0; i < files.length; i += BATCH) batches.push(files.slice(i, i + BATCH));
+    const canShare = navigator.canShare?.({ files: batches[0] });
+    const mb = (files.reduce((a, f) => a + f.size, 0) / 1048576).toFixed(0);
+    const done = new Set();
+    const draw = () => openSheet(`<h4>💾 把 ${files.length} 張存到手機（${mb}MB）</h4>
+      ${isIOS() ? `<p class="hint" style="padding:0 20px">按下面每一批的按鈕 → 選「<b>儲存 ${Math.min(BATCH, files.length)} 張影像</b>」→ 就會存進「照片」App。<br>（iPhone 規定每一批都要你自己按一下，所以分成 ${batches.length} 批）</p>`
+        : `<p class="hint" style="padding:0 20px">電腦或 Android：按「下載 ZIP」最快，解壓縮後就是一張一張的照片。也可以一批一批分享到相簿 App。</p>
+           <button class="sheet-item ph-big" data-a="zip" data-keep>📦 全部下載成 ZIP</button>`}
+      ${canShare ? batches.map((b, i) => `<button class="sheet-item btnlike${done.has(i) ? ' org-done' : ''}" data-a="b${i}" data-keep>${done.has(i) ? '✅' : '📤'} 第 ${i * BATCH + 1}–${i * BATCH + b.length} 張${isIOS() ? '：存到照片' : '：分享到相簿'}</button>`).join('') : ''}
+      <p class="hint" id="orgSaveSt" style="padding:0 20px;font-weight:700"></p>
+      <button class="sheet-item" data-a="no">完成</button>`, async (a, btn) => {
+      const st = t => { const e = $('#orgSaveSt'); if (e) e.textContent = t; };
+      if (a === 'zip') {
+        st('打包中…');
+        try {
+          await loadScript('vendor/photo/jszip.min.js');
+          const z = new JSZip(); files.forEach(f => z.file(f.name, f));
+          const blob = await z.generateAsync({ type: 'blob', compression: 'STORE' });
+          anchorDownload(new File([blob], `${safeName(p.name)}.zip`, { type: 'application/zip' }));
+          st('✅ 已開始下載，在「下載」資料夾。');
+        } catch (e) { st('打包失敗：' + (e.message || e)); }
+      }
+      if (a[0] === 'b') {
+        const i = +a.slice(1);
+        try { await navigator.share({ files: batches[i] }); done.add(i); btn.classList.add('org-done'); btn.textContent = `✅ 第 ${i * BATCH + 1}–${i * BATCH + batches[i].length} 張：已交給手機`; st(i + 1 < batches.length ? `好了！再按下一批（第 ${i + 2} 批）` : '🎉 全部批次都按過了'); }
+        catch (e) { if (e.name !== 'AbortError') st('沒有成功：' + e.message + '。可以再按一次。'); }
+      }
+    });
+    draw();
+  }
+  window.orgSaveSheet = saveSheet;
+
+  /* ---------------- 影片拆回照片 ----------------
+     找出影片裡每一張不同的照片（慢慢放大、淡入淡出不算新照片），
+     每張取正中間最清楚的一格，原尺寸存下來；照片工作室做的影片會自動切掉旁邊的模糊背景。 */
+  $('#orgUnGo').onclick = () => { $('#orgVidFile').value = ''; $('#orgVidFile').click(); };
+  $('#orgVidFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) unpackVideo(f); };
+  const seekTo = (v, t) => new Promise(res => {
+    let ok = false; const done = () => { if (ok) return; ok = true; v.removeEventListener('seeked', done); res(); };
+    v.addEventListener('seeked', done); v.currentTime = t; setTimeout(done, 3000);
+  });
+  function tiny(v, c, x) {
+    x.drawImage(v, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height).data, a = new Uint8Array(c.width * c.height * 3);
+    for (let i = 0, j = 0; i < d.length; i += 4) { a[j++] = d[i]; a[j++] = d[i + 1]; a[j++] = d[i + 2]; }
+    return a;
+  }
+  const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
+  // 找照片真正的範圍：照片在畫面正中間，上下（或左右）邊緣是一條橫跨整個畫面的直線
+  //（模糊背景、黑邊跟照片的交界）。找「整排幾乎每一點都有變化」的那條線，而且上下要對稱。
+  function photoBox(c) {
+    const W = c.width, H = c.height;
+    const k = Math.min(1, 400 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
+    const t = document.createElement('canvas'); t.width = w; t.height = h;
+    const tx = t.getContext('2d', { willReadFrequently: true }); tx.drawImage(c, 0, 0, w, h);
+    const d = tx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
+    t.width = t.height = 1;
+    const med = a => { const b = Float32Array.from(a).sort(); return b[b.length >> 1]; };
+    // 每一排（或每一行）跟隔兩格的差，取中位數：真的直線邊界才會整排都很大
+    const lineScore = (n, m, at) => {
+      const sc = new Float32Array(n), tmp = new Float32Array(m);
+      for (let y = 2; y < n - 2; y++) { for (let x = 0; x < m; x++) tmp[x] = Math.abs(at(y + 1, x) - at(y - 2, x)); sc[y] = med(tmp); }
+      return sc;
+    };
+    // 細節量：模糊背景、黑邊幾乎沒有細節，照片有
+    const detail = (n, m, at) => { const r = new Float32Array(n); for (let y = 0; y < n; y++) { let s = 0; for (let x = 0; x < m - 1; x++) s += Math.abs(at(y, x + 1) - at(y, x)); r[y] = s / (m - 1); } return r; };
+    const mean = (a, i0, i1) => { let s = 0, c = 0; for (let i = Math.max(0, i0); i < Math.min(a.length, i1); i++) { s += a[i]; c++; } return c ? s / c : 0; };
+    const find = (sc, det, n) => {
+      const base = med(sc.subarray(2, n - 2)) + 1;
+      // 從最外面往裡面找第一組：兩條對稱的直線、外面模糊、裡面清楚
+      for (let a = 3; a < n * 0.4; a++) {
+        if (sc[a] < Math.max(4, base * 2.5)) continue;
+        const b0 = n - 1 - a, tol = Math.round(n * 0.02);
+        for (let b = b0 - tol; b <= b0 + tol; b++) {
+          if (b <= a || b >= n - 2 || sc[b] < Math.max(4, base * 2.5)) continue;
+          const out = (mean(det, 0, a - 1) * (a - 1) + mean(det, b + 2, n) * (n - b - 2)) / Math.max(1, n - b - 2 + a - 1);
+          const inn = mean(det, a + 2, b - 1);
+          if (inn > 1.5 && out < 3 && out < inn * 0.45) return [a + 1, b];   // 外面要真的很模糊（或是黑邊）
+        }
+      }
+      return null;
+    };
+    const rows = find(lineScore(h, w, (y, x) => g[y * w + x]), detail(h, w, (y, x) => g[y * w + x]), h);
+    const cols = find(lineScore(w, h, (x, y) => g[y * w + x]), detail(w, h, (x, y) => g[y * w + x]), w);
+    const box = { x: 0, y: 0, w: W, h: H };
+    if (rows) { box.y = Math.round(rows[0] / k) + 2; box.h = Math.round((rows[1] - rows[0]) / k) - 4; }
+    if (cols) { box.x = Math.round(cols[0] / k) + 2; box.w = Math.round((cols[1] - cols[0]) / k) - 4; }
+    return box;
+  }
+  async function unpackVideo(file) {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    const url = URL.createObjectURL(file); v.src = url;
+    try { await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('讀不到這個影片')); setTimeout(() => rej(new Error('影片載入逾時')), 30000); }); }
+    catch (e) { URL.revokeObjectURL(url); return toast(e.message, 4000); }
+    const dur = v.duration, VW = v.videoWidth, VH = v.videoHeight;
+    if (!dur || !VW) { URL.revokeObjectURL(url); return toast('讀不到這個影片'); }
+    const stepT = Math.max(0.33, dur / 9000), N = Math.floor(dur / stepT);
+    const crop = LS.get('orgCrop') !== '0';
+    const d = new Date(), name = `拆解 ${(file.name || '影片').replace(/\.\w+$/, '').slice(0, 30)}`;
+    const o = { id: uid(), name, created: Date.now(), groups: {}, total: 0, src: 'video' };
+    const p = newGroupProject(o, 'frames', 'photo'); p.name = name; o.groups.frames = p.id;
+    let stop = false, wake = null; try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+    openSheet(`<h4>🔄 從影片拆出照片…</h4>
+      <p style="text-align:center;font-size:20px;font-weight:800;margin:6px 0" id="unN">找照片中</p>
+      <div class="ph-imp-bar"><div id="unBar"></div></div>
+      <p class="hint" style="text-align:center;margin:6px 20px" id="unEta">影片長 ${fmtS(dur)}，${VW}×${VH}</p>
+      <p class="hint" style="padding:0 20px">請留在這個畫面、不要鎖螢幕。</p>
+      <button class="sheet-item btnlike" data-a="stop" data-keep>⏹ 停止（保留已經拆好的）</button>`, a => { if (a === 'stop') stop = true; });
+    $('#sheetBackdrop').onclick = null;
+    const prog = (f, t, eta) => { if (!$('#unN')) return; $('#unN').textContent = t; $('#unBar').style.width = (f * 100).toFixed(1) + '%'; if (eta) $('#unEta').textContent = eta; };
+    // ① 掃過整支影片，找出每張照片「停住」的時間段
+    const sc = document.createElement('canvas'); sc.width = 24; sc.height = Math.max(8, Math.round(24 * VH / VW));
+    const sx = sc.getContext('2d', { willReadFrequently: true });
+    const samples = [], t0 = Date.now();
+    for (let i = 0; i <= N && !stop; i++) {
+      const t = Math.min(dur - 0.05, i * stepT);
+      await seekTo(v, t);
+      samples.push({ t, a: tiny(v, sc, sx) });
+      if (i % 10 === 0) {
+        const left = Math.round((Date.now() - t0) / (i + 1) * (N - i) / 1000);
+        prog(i / N * 0.6, `找照片中 ${Math.round(i / N * 100)}%`, i > 5 ? `大約還要 ${left > 60 ? Math.ceil(left / 60) + ' 分鐘' : left + ' 秒'}（找照片）` : '');
+      }
+    }
+    // 穩定 = 跟前後都很像；新照片 = 跟這段的第一格差很多
+    // 跟「上一個停住的畫面」比：慢慢放大是一點一點變，不會被當成新照片；換照片是一下子變很多
+    const segs = [];
+    let cur = null, last = null;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i], dp = i ? diff(s.a, samples[i - 1].a) : 0, dn = i < samples.length - 1 ? diff(s.a, samples[i + 1].a) : 0;
+      const stable = dp < 7 && dn < 7;
+      if (!stable) continue;
+      if (!cur || diff(s.a, last.a) > 14) { cur = { ts: [] }; segs.push(cur); }
+      cur.ts.push(s.t); last = s;
+    }
+    // ② 每張照片取中間那一格，原尺寸存下來
+    const big = document.createElement('canvas'); big.width = VW; big.height = VH;
+    const bx = big.getContext('2d', { willReadFrequently: true });
+    let k = 0;
+    for (const sg of segs) {
+      if (stop) break;
+      const t = sg.ts[Math.floor(sg.ts.length / 2)];
+      await seekTo(v, t);
+      bx.drawImage(v, 0, 0, VW, VH);
+      let src = big, w = VW, h = VH;
+      if (crop) {
+        const r = photoBox(big);
+        if (r.w < VW || r.h < VH) { const c2 = document.createElement('canvas'); c2.width = r.w; c2.height = r.h; c2.getContext('2d').drawImage(big, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); src = c2; w = r.w; h = r.h; }
+      }
+      const blob = await new Promise(res => src.toBlob(res, 'image/jpeg', 0.93));
+      const tc = document.createElement('canvas'), tk = 160 / Math.max(w, h); tc.width = Math.round(w * tk); tc.height = Math.round(h * tk);
+      tc.getContext('2d').drawImage(src, 0, 0, tc.width, tc.height);
+      const sl = { id: uid(), d: 3, thumb: tc.toDataURL('image/jpeg', 0.7), w, h, text: null, at: +t.toFixed(2) };
+      await DB.put('blobs', blob, photoKey(p.id, sl.id)); p.slides.push(sl); k++;
+      if (src !== big) src.width = src.height = 1;
+      prog(0.6 + 0.4 * k / segs.length, `已拆出 ${k} / ${segs.length} 張`);
+      if (k % 20 === 0) await DB.put('kv', p, projKey(p.id));
+    }
+    big.width = big.height = 1; URL.revokeObjectURL(url); v.removeAttribute('src'); v.load();
+    try { await wake?.release(); } catch {}
+    closeSheetNow();
+    if (!p.slides.length) return toast('沒有找到照片（這支影片可能一直在動，沒有停住的畫面）', 4500);
+    o.total = p.slides.length;
+    await DB.put('kv', p, projKey(p.id)); await DB.put('kv', o, orgKey(o.id));
+    await renderOrgHome();
+    toast(`✅ 拆出 ${p.slides.length} 張照片${stop ? '（中途停止）' : ''}`, 3500);
+    review(o, 'frames');
+  }
+  window.orgUnpack = unpackVideo;
+  $('#orgCrop').checked = LS.get('orgCrop') !== '0';
+  $('#orgCrop').onchange = e => LS.set('orgCrop', e.target.checked ? '1' : '0');
 })();
