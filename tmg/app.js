@@ -440,6 +440,117 @@ function bindPlan(rerender) {
   document.querySelectorAll("[data-reb]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.reb] = 1; LS.set("ack", a); rerender(); }));
 }
 
+/* ---------------- 換手機：備份與還原（檔案／截圖 QR code） ---------------- */
+const BK_SKIP = ["tmg_ok"];                         // 密碼不備份
+function bkAll() { const o = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("tmg_") && !BK_SKIP.includes(k)) o[k] = JSON.parse(localStorage.getItem(k)); } } catch (e) {} return o; }
+function bkApply(o) { for (const [k, v] of Object.entries(o)) if (k.startsWith("tmg_") && !BK_SKIP.includes(k)) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } }
+function loadJs(src) { return new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const x = document.createElement("script"); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
+const QR_GEN = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js", QR_READ = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
+const JK = ["d", "t", "s", "sh", "px", "fee", "fx", "amt"];
+function packJ(J) { return J.map(e => JK.map(k => e[k] ?? null)); }
+function unpackJ(A) { return A.map(r => Object.fromEntries(JK.map((k, i) => [k, r[i]]).filter(([, v]) => v !== null && v !== undefined))); }
+async function deflateB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  if (window.CompressionStream) { const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw")); const buf = new Uint8Array(await new Response(cs).arrayBuffer()); return "Z" + btoa(String.fromCharCode(...buf)); }
+  return "P" + btoa(String.fromCharCode(...bytes));
+}
+async function inflateB64(s) {
+  const raw = Uint8Array.from(atob(s.slice(1)), c => c.charCodeAt(0));
+  if (s[0] === "Z") { const ds = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return await new Response(ds).text(); }
+  return new TextDecoder().decode(raw);
+}
+async function qrPayload() {   // 先試「完整版」（全部交易＋設定）；放不下就用「精簡版」（現在的持股、成本、現金、本金）
+  const all = bkAll(); const J = journal();
+  const full = { v: 1, m: "full", j: packJ(J), o: { tmg_hold: all.tmg_hold, tmg_cap: all.tmg_cap, tmg_usdmode: all.tmg_usdmode, tmg_realstart: all.tmg_realstart, tmg_yrec: all.tmg_yrec } };
+  let z = await deflateB64(JSON.stringify(full)); if (z.length <= 2200) return { z, mode: "full", n: J.length };
+  const L = ledger(); const d = today(); const es = [];
+  if (L.dep) es.push({ d, t: "dep", amt: Math.round(L.dep) });
+  for (const [sym, P] of Object.entries(L.pos)) if (P.sh > 0) { const f = JSYM[sym].ccy === "USD" ? fx() : 1; es.push({ d, t: "buy", s: sym, sh: P.sh, px: +(P.cost / P.sh / f).toFixed(4), fee: 0, ...(f !== 1 ? { fx: +f.toFixed(3) } : {}) }); }
+  const cashAfter = L.dep - es.filter(e => e.t === "buy").reduce((a, e) => a + e.sh * e.px * (e.fx || 1), 0); const adj = Math.round(L.cash - cashAfter); if (adj) es.push({ d, t: "adj", amt: adj });
+  const lite = { v: 1, m: "lite", j: packJ(es), o: full.o };
+  z = await deflateB64(JSON.stringify(lite)); return { z, mode: "lite", n: J.length };
+}
+function csvOf(J) {
+  const h = ["日期", "類型", "標的", "股數", "價格", "手續費", "匯率", "金額"]; const q = v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v;
+  return "\ufeff" + [h.join(","), ...J.map(e => [e.d, TNAME[e.t] || e.t, e.s, e.sh, e.px, e.fee, e.fx, e.amt].map(q).join(","))].join("\n");
+}
+function parseCsv(txt) {
+  const rev = Object.fromEntries(Object.entries(TNAME).map(([k, v]) => [v, k])); const lines = txt.replace(/^\ufeff/, "").split(/\r?\n/).filter(x => x.trim()); const out = [];
+  for (const ln of lines.slice(1)) { const c = []; let cur = "", qq = false; for (let i = 0; i < ln.length; i++) { const ch = ln[i]; if (qq) { if (ch === '"' && ln[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') qq = false; else cur += ch; } else if (ch === '"') qq = true; else if (ch === ",") { c.push(cur); cur = ""; } else cur += ch; } c.push(cur);
+    const t = rev[c[1]] || c[1]; if (!TNAME[t]) continue; const e = { d: c[0], t }; if (c[2]) e.s = c[2]; [["sh", 3], ["px", 4], ["fee", 5], ["fx", 6], ["amt", 7]].forEach(([k, i]) => { if (c[i] !== "" && c[i] != null) e[k] = +c[i]; }); out.push(e); }
+  return out;
+}
+function saveBlob(name, text, type) {
+  const blob = new Blob([text], { type }); const file = new File([blob], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: name }).catch(() => {});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function backupCard() {
+  return `<div class="card" style="margin-top:12px" id="bk-card"><h3>換手機：備份與還原</h3>
+    <div class="small">交易紀錄、持股、對帳、每日資產紀錄和設定，都只存在這支手機。換手機前用下面任一種方式帶走，到新手機的這一頁還原。</div>
+    <h3 style="margin-top:12px">方法一：存成檔案（最完整，建議）</h3>
+    <div class="row" style="gap:8px"><button type="button" class="btn sm" id="bk-json">下載完整備份（.json）</button><button type="button" class="btn sm ghost" id="bk-csv">下載交易紀錄（.csv，Excel 可開）</button></div>
+    <div class="muted small">iPhone 會跳出分享選單：選「儲存到檔案」，或傳到 LINE／Email 給自己。完整備份檔包含所有資料；CSV 只有交易紀錄，方便自己看，也能還原交易紀錄。</div>
+    <h3 style="margin-top:12px">方法二：截圖一張（QR code）</h3>
+    <button type="button" class="btn sm" id="bk-snap">產生總結截圖頁</button>
+    <div id="bk-snap-out"></div>
+    <h3 style="margin-top:12px">在新手機還原</h3>
+    <label class="f">選擇備份檔（.json／.csv）或截圖（圖片）<input type="file" id="bk-file" accept=".json,.csv,application/json,text/csv,image/*"></label>
+    <div id="bk-prev"></div></div>`;
+}
+async function bkPreview(obj, label) {
+  const box = $("#bk-prev"); const J = obj.tmg_journal || [];
+  const L0 = (() => { const keep = LS.get("journal", []); LS.set("journal", J); const x = ledger(); LS.set("journal", keep); return x; })();
+  const pos = Object.entries(L0.pos).filter(([, p]) => p.sh > 0).map(([k, p]) => `${k} ${fmt(p.sh)} 股`).join("、") || "沒有持股";
+  box.innerHTML = `<div class="banner info" style="margin-top:8px"><b>讀到了：${esc(label)}</b><br>交易紀錄 ${J.length} 筆；還原後持股：${esc(pos)}；現金 ${wan(L0.cash)}；投入本金 ${wan(L0.dep)}。${journal().length ? `<br><b class="neg">注意：這支手機現在已經有 ${journal().length} 筆紀錄，還原會整個蓋掉。</b>` : ""}
+    <div class="row" style="margin-top:8px;gap:8px"><button type="button" class="btn sm" id="bk-ok">確定還原</button><button type="button" class="btn sm ghost" id="bk-no">取消</button></div></div>`;
+  $("#bk-ok").addEventListener("click", () => { bkApply(obj); box.innerHTML = `<div class="banner ok" style="margin-top:8px">還原好了。到「穩金組合」「資金」「實戰」頁看看數字對不對；有差的話用「對帳」修正。</div>`; setTimeout(() => route(), 600); });
+  $("#bk-no").addEventListener("click", () => { box.innerHTML = ""; });
+}
+function bindBackup() {
+  const stamp = today();
+  $("#bk-json").addEventListener("click", () => saveBlob(`穩金組合備份-${stamp}.json`, JSON.stringify({ app: "穩金組合控制台", made: new Date().toISOString(), data: bkAll() }), "application/json"));
+  $("#bk-csv").addEventListener("click", () => saveBlob(`穩金組合交易紀錄-${stamp}.csv`, csvOf(journal()), "text/csv"));
+  $("#bk-snap").addEventListener("click", async () => {
+    const out = $("#bk-snap-out"); out.innerHTML = `<div class="muted small">產生中…</div>`;
+    try { await loadJs(QR_GEN); } catch (e) { out.innerHTML = `<div class="banner warn small">QR code 工具載入失敗（網路問題），請改用方法一下載檔案。</div>`; return; }
+    const { z, mode, n } = await qrPayload(); const qr = qrcode(0, "L"); qr.addData("STABLEGOLD1:" + z); qr.make();
+    const H = holdings(); const L = H && H.L; const sls = sleevesNow();
+    const rows = L ? Object.entries(L.pos).filter(([, p]) => p.sh > 0).map(([k, p]) => { const f = JSYM[k].ccy === "USD" ? fx() : 1; const pr = k === "GLDM" ? (px("GLDM") || px("GLD") / 5) : px(k); return `<tr><td>${esc(k)}</td><td class="r num">${fmt(p.sh)}</td><td class="r num">${fmt(p.cost / p.sh / f, 2)}</td><td class="r num">${wan(p.sh * (pr || 0) * f)}</td></tr>`; }).join("") : "";
+    out.innerHTML = `<div id="bk-shot" style="margin-top:10px;background:#fff;color:#111;border-radius:12px;padding:14px;max-width:420px">
+      <div style="font-weight:700;font-size:17px">穩金組合 備份總結</div><div style="font-size:12px;color:#555">${esc(new Date().toLocaleString("zh-TW"))}・${mode === "full" ? `完整（${n} 筆交易）` : `精簡（目前持股和現金；${n} 筆明細請用檔案備份）`}</div>
+      <table style="width:100%;font-size:13px;border-collapse:collapse;margin-top:6px"><tr style="color:#666"><td>標的</td><td style="text-align:right">股數</td><td style="text-align:right">均價</td><td style="text-align:right">市值</td></tr>${rows}
+      <tr><td>現金</td><td></td><td></td><td style="text-align:right">${L ? wan(L.cash) : "—"}</td></tr></table>
+      <div style="font-size:13px;margin-top:4px">投入本金 ${L ? wan(L.dep) : "—"}・總資產 ${H ? wan(H.v.total) : "—"}・00631L ${stateName((sls.find(x => x.key === "TW50h") || {}).stateNow || 0)}</div>
+      <div style="margin-top:8px;display:flex;justify-content:center">${qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true }).replace("<svg ", '<svg style="width:100%;max-width:360px;height:auto" ')}</div>
+      <div style="font-size:11px;color:#666;text-align:center">到新手機「資金」頁 →「在新手機還原」→ 選這張截圖</div></div>
+      <div class="muted small" style="margin-top:6px">現在就截圖這一塊（整個白色框都要截到、QR code 不要被裁掉）。${mode === "lite" ? "交易明細太多放不進 QR code，所以這張只帶「目前的持股、成本、現金、本金」；要完整的歷史請用方法一。" : ""}</div>`;
+    $("#bk-shot").scrollIntoView({ block: "center" });
+  });
+  $("#bk-file").addEventListener("change", async e => {
+    const f = e.target.files[0]; if (!f) return; const box = $("#bk-prev"); box.innerHTML = `<div class="muted small">讀取中…</div>`;
+    try {
+      if (f.type.startsWith("image/")) {
+        await loadJs(QR_READ);
+        const img = await createImageBitmap(f); let best = null;
+        for (const W of [img.width, 1600, 1100, 800]) {
+          const sc = Math.min(1, W / img.width); const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+          const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height); const d = g.getImageData(0, 0, c.width, c.height);
+          const r = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" }); if (r && r.data.startsWith("STABLEGOLD1:")) { best = r.data; break; }
+        }
+        if (!best) throw new Error("截圖裡找不到穩金組合的 QR code。請確認 QR code 完整、沒有被裁掉，或改用檔案。");
+        const o = JSON.parse(await inflateB64(best.slice(12)));
+        const obj = { ...Object.fromEntries(Object.entries(o.o || {}).filter(([, v]) => v !== undefined)), tmg_journal: unpackJ(o.j) };
+        return bkPreview(obj, o.m === "full" ? "截圖（完整版）" : "截圖（精簡版：目前持股和現金）");
+      }
+      const txt = await f.text();
+      if (/\.csv$/i.test(f.name) || f.type.includes("csv")) { const J = parseCsv(txt); if (!J.length) throw new Error("CSV 裡沒有讀到交易紀錄"); return bkPreview({ tmg_journal: J }, `CSV 交易紀錄（${f.name}）`); }
+      const o = JSON.parse(txt); const data = o.data || o; if (!data.tmg_journal && !data.tmg_hold) throw new Error("這個檔案不是穩金組合的備份");
+      return bkPreview(data, `完整備份檔（${f.name}）`);
+    } catch (err) { box.innerHTML = `<div class="banner warn small" style="margin-top:8px">${esc(err.message || "讀不到")}</div>`; }
+  });
+}
+
 /* ---------------- 資金：本金、每個部位有多少錢、對帳 ---------------- */
 function renderCap() {
   const el = $("#p-cap"); const sls = sleevesNow(); const C = capital(); const H = holdings(); const L = H && H.L;
@@ -486,7 +597,9 @@ function renderCap() {
     <h3 style="margin-top:14px">複委託怎麼扣款</h3>
     <div class="seg">${[["twd", "台幣扣款（自動換匯）"], ["usd", "外幣（自己換美元）"]].map(([k, lab]) => `<button type="button" class="${mode === k ? "on" : ""}" data-um="${k}">${lab}</button>`).join("")}</div>
     <div class="muted small">台幣扣款：錢放在元大銀行交割帳戶就好，買美股時元大自動換匯扣款、賣出時自動換回台幣入帳，「今天要做什麼」就不會叫你自己換匯。</div></div>`;
+  h += backupCard();
   el.innerHTML = h;
+  bindBackup();
   const ss = LS.get("jsnap", {}) || {}; const ks = Object.keys(ss).sort();
   if (ks.length >= 2 && window.Chart) { const dep = L ? L.dep : null; lineChart("c-cap", [{ label: "總資產", data: ks.map(d => ({ x: d, y: ss[d] })), color: cssVar("--gold") }].concat(dep ? [{ label: "投入本金", data: ks.map(d => ({ x: d, y: dep })), color: cssVar("--muted") }] : []), false, ""); }
   el.querySelectorAll("[data-um]").forEach(b => b.addEventListener("click", () => { LS.set("usdmode", b.dataset.um); renderCap(); }));
