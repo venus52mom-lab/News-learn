@@ -130,7 +130,7 @@ $('#phNew').onclick = () => {
         ratio: '9:16', fit: 'contain', dur: 3, trans: 'fade', tdur: 0.6, kb: true, amix: 'duck',
         music: null, slides: [], created: Date.now(), updated: Date.now(),
       };
-      $('#phFile').accept = 'image/*,video/*';
+      $('#phFile').accept = 'image/*,image/heic,image/heif,video/*';
       openEditor(p, true);
       pickWait($('#phFile'));
     });
@@ -149,7 +149,7 @@ $('#phNew').onclick = () => {
       ratio: a === 'ppt' ? '16:9' : '9:16', fit: 'contain', dur: 3, trans: 'fade', tdur: 0.8, kb: a !== 'ppt',
       music: null, slides: [], created: Date.now(), updated: Date.now(),
     };
-    $('#phFile').accept = 'image/*';
+    $('#phFile').accept = 'image/*,image/heic,image/heif';
     openEditor(p, true);
     pickWait($('#phFile'));            // iPhone 規定：要在點擊當下打開照片選擇（pickWait 會馬上開）
   });
@@ -369,8 +369,17 @@ function trimSheet(i) {
   lbl();
   slideBlob(p, s).then(bl => { if (!bl) return; url = URL.createObjectURL(bl); const v = $('#phTrimV'); if (v) { v.src = url; v.currentTime = a; } });
 }
+// 打開一張照片：先用最快的方法；不行（例如有些 HEIC）再用 <img> 讓 Safari 自己解
+async function decodeImage(file) {
+  try { return await createImageBitmap(file); }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    try { const img = new Image(); img.src = url; await img.decode(); return await createImageBitmap(img); }
+    finally { URL.revokeObjectURL(url); }
+  }
+}
 async function shrinkPhoto(file, given) {   // given：已經解碼好的照片（相簿整理器用，省一次解碼）
-  const bmp = given || await createImageBitmap(file);
+  const bmp = given || await decodeImage(file);
   const MAX = 1600, k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));   // 影片最大 1280，1600 夠清楚又省空間（2000 張也放得下）
   const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
   const c = document.createElement('canvas'); c.width = w; c.height = h;

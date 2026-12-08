@@ -18,21 +18,20 @@
   function pickWait(input) {
     input.value = '';
     input.click();                       // iPhone 規定：要在點擊當下打開
+    // 不擋畫面的小提示條：你取消或沒選時 iPhone 不一定會通知網頁，所以可以按 ✕ 關掉，10 分鐘沒收到也會自己消失
+    $('#pwBar')?.remove();
+    const bar = document.createElement('div'); bar.id = 'pwBar'; bar.className = 'pw-bar';
+    bar.innerHTML = `<span class="org-spin sm"></span><span class="pw-txt">按 ✓ 之後 iPhone 要先準備照片，選很多張會等一下… <b id="pwT"></b></span><button aria-label="關掉">✕</button>`;
+    document.body.appendChild(bar);
     const t0 = Date.now();
-    openSheet(`<h4>📲 iPhone 正在準備你選的照片…</h4>
-      <div class="org-spin"></div>
-      <p style="text-align:center;font-size:20px;font-weight:800;margin:4px 0" id="pwT">0 秒</p>
-      <p class="hint" style="padding:0 20px">按 ✓ 之後，iPhone 要先把每張照片複製、轉成網頁能讀的格式，才會交給 myTube。<b>選很多張時要等一下（幾百張約 1～3 分鐘）</b>，這段時間 iPhone 不會顯示進度，請不要重按。照片一到就會出現進度條。</p>
-      <p class="hint" style="padding:0 20px">💡 一次選 300～500 張會比較快，可以用「➕ 再加照片」分幾次加進同一次整理。</p>
-      <button class="sheet-item" data-a="no">取消</button>`);
     const tick = setInterval(() => {
-      const e = $('#pwT'); if (!e) return clearInterval(tick);
-      const sec = Math.round((Date.now() - t0) / 1000);
+      const sec = Math.round((Date.now() - t0) / 1000), e = $('#pwT');
+      if (!e || sec > 600) return stop();
       e.textContent = sec < 60 ? `${sec} 秒` : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
     }, 1000);
-    const stop = () => { clearInterval(tick); input.removeEventListener('cancel', onCancel); };
-    const onCancel = () => { stop(); if ($('#pwT')) { $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true; } };
-    input.addEventListener('cancel', onCancel);
+    const stop = () => { clearInterval(tick); bar.remove(); input.removeEventListener('cancel', stop); };
+    bar.querySelector('button').onclick = stop;
+    input.addEventListener('cancel', stop);
     input.addEventListener('change', stop, { once: true });
   }
   window.pickWait = pickWait;
@@ -151,7 +150,7 @@
         await DB.put('blobs', f, photoKey(P[g].id, s.id));
         return { g, s };
       }
-      const bmp = await createImageBitmap(f);
+      const bmp = await decodeImage(f);
       try {
         const W = bmp.width, H = bmp.height;
         const { g: gray, W: gw, H: gh } = OrgAI.grayOf(bmp, W, H);
