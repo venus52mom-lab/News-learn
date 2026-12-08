@@ -55,11 +55,11 @@ async function start() {
 }
 function route() {
   const p = (location.hash || "#home").slice(1);
-  const pages = ["home", "tmg", "cap", "hist", "wd", "obs", "help"];
+  const pages = ["home", "tmg", "cap", "real", "hist", "wd", "obs", "use", "help"];
   const cur = pages.includes(p) ? p : "home";
   pages.forEach(x => { $("#p-" + x).hidden = x !== cur; });
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.p === cur));
-  ({ home: renderHome, tmg: renderTmg, cap: renderCap, hist: renderHist, wd: renderWd, obs: renderObs, help: renderHelp })[cur]();
+  ({ home: renderHome, tmg: renderTmg, cap: renderCap, real: renderReal, hist: renderHist, wd: renderWd, obs: renderObs, use: renderUse, help: renderHelp })[cur]();
   window.scrollTo(0, 0);
 }
 
@@ -512,6 +512,124 @@ function renderCap() {
   });
 }
 
+function alertMsg(t) { const m = $("#j-msg"); if (m) m.textContent = t; }
+
+/* ---------------- 實戰：你自己的進出場、每次賺賠、累積損益 ---------------- */
+let PXH = null;
+async function loadPxh() { if (PXH) return PXH; try { PXH = await (await fetch("data/px.json?t=" + Date.now())).json(); } catch (e) { PXH = {}; } return PXH; }
+function closeOn(P, sym, d) {   // d 那天（或之前最近一天）的收盤
+  const k = sym === "GLDM" && !(P.GLDM && P.GLDM.d[0] <= d) ? "GLD" : sym; const s = P[k]; if (!s) return null;
+  let lo = 0, hi = s.d.length - 1, ans = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (s.d[m] <= d) { ans = m; lo = m + 1; } else hi = m - 1; }
+  if (ans < 0) return null; const v = s.c[ans]; return k === "GLD" && sym === "GLDM" ? v / 5.0 : v;
+}
+function rounds() {             // 每個標的：從 0 股買進 → 又回到 0 股＝一次「回合」
+  const J = journal().map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i);
+  const st = {}, out = [];
+  for (const e of J) {
+    if (!(e.t === "buy" || e.t === "sell" || e.t === "fix") || !JSYM[e.s]) continue;
+    const f = JSYM[e.s].ccy === "USD" ? (+e.fx || fx()) : 1; let r = st[e.s];
+    if (!r || r.sh <= 1e-9) { if (e.t === "sell") continue; r = st[e.s] = { s: e.s, in: e.d, sh: 0, cost: 0, bought: 0, got: 0, real: 0, fees: 0, n: 0, pin: +e.px || 0 }; }
+    if (e.t === "buy" || (e.t === "fix" && +e.sh > 0)) { const g = (+e.sh) * (+e.px) * f + (+e.fee || 0); r.sh += +e.sh; r.cost += g; r.bought += g; r.fees += +e.fee || 0; r.n++; }
+    else { const q = Math.min(Math.abs(+e.sh), r.sh), avg = r.cost / r.sh, got = e.t === "fix" ? q * (+e.px) * f : q * (+e.px) * f - (+e.fee || 0); r.real += got - avg * q; r.got += got; r.cost -= avg * q; r.sh -= q; r.fees += +e.fee || 0; r.n++; r.pout = +e.px; r.out = e.d;
+      if (r.sh <= 1e-9) { out.push({ ...r, open: false, pct: r.real / r.bought }); delete st[e.s]; } }
+  }
+  for (const r of Object.values(st)) { const p = r.s === "GLDM" ? (px("GLDM") || px("GLD") / 5) : px(r.s); const f = JSYM[r.s].ccy === "USD" ? fx() : 1; const mv = r.sh * (p || 0) * f; out.push({ ...r, open: true, mv, un: mv - r.cost, pct: (r.real + mv - r.cost) / r.bought, pout: p, out: null }); }
+  return out.sort((a, b) => a.in < b.in ? 1 : -1);
+}
+function dailyEquity(P, start) {
+  const J = journal().map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.i - b.i);
+  const days = (P["00631L"] || { d: [] }).d.filter(d => d >= start); const lastJ = J.length ? J[J.length - 1].d : null;
+  if (lastJ && days.length && lastJ > days[days.length - 1]) days.push(lastJ > today() ? lastJ : today());   // 今天的買賣先用最新收盤價算
+  const sh = {}; let cash = 0, dep = 0, k = 0; const out = [];
+  for (const d of days) {
+    while (k < J.length && J[k].d <= d) { const e = J[k++]; const f = e.s && JSYM[e.s] && JSYM[e.s].ccy === "USD" ? (+e.fx || closeOn(P, "FX", e.d) || fx()) : 1;
+      if (e.t === "dep") { cash += +e.amt; dep += +e.amt; } else if (e.t === "wd") { cash -= +e.amt; dep -= +e.amt; } else if (e.t === "adj") cash += +e.amt;
+      else if (e.t === "buy") { sh[e.s] = (sh[e.s] || 0) + +e.sh; cash -= (+e.sh) * (+e.px) * f + (+e.fee || 0); }
+      else if (e.t === "sell") { sh[e.s] = (sh[e.s] || 0) - +e.sh; cash += (+e.sh) * (+e.px) * f - (+e.fee || 0); }
+      else if (e.t === "fix") sh[e.s] = (sh[e.s] || 0) + +e.sh; }
+    const fxd = closeOn(P, "FX", d) || fx(); let v = cash;
+    for (const [s_, n] of Object.entries(sh)) if (n) v += n * (closeOn(P, s_, d) || 0) * (JSYM[s_].ccy === "USD" ? fxd : 1);
+    out.push({ d, v, dep, pl: v - dep });
+  }
+  return out;
+}
+async function renderReal() {
+  const el = $("#p-real"); const J = journal();
+  if (!J.length) { el.innerHTML = `<h2>實戰紀錄</h2><div class="banner warn">還沒有交易紀錄。到「穩金組合」頁的「交易紀錄」記下你每一次存錢、買、賣，這一頁就會自動算出每次賺賠和累積損益。紀錄只存在你這支手機的瀏覽器，不佔 GitHub 空間。</div>`; return; }
+  el.innerHTML = `<h2>實戰紀錄</h2><div class="muted">讀取價格中…</div>`;
+  const P = await loadPxh();
+  const first = J.map(e => e.d).sort()[0]; const start = LS.get("realstart", first) || first;
+  const E = dailyEquity(P, start); const RD = rounds(); const last = E.at(-1) || { v: 0, dep: 0, pl: 0 };
+  const done = RD.filter(r => !r.open), win = done.filter(r => r.real > 0), lose = done.filter(r => r.real <= 0);
+  const avg = a => a.length ? a.reduce((x, r) => x + r.real, 0) / a.length : 0;
+  // 策略訊號（從開始那天起）和你有沒有照做
+  const mv = (B.moves || []).filter(m => m.j === "TW50h" && m.d >= start);
+  const sig = mv.map(m => { const c = closeOn(P, "00631L", m.d); const nx = bizAdd(m.d, 1);
+    const hit = J.find(e => e.s === "00631L" && (e.t === (m.to > m.from ? "buy" : "sell")) && e.d >= m.d && daysBetween(m.d, e.d) <= 4);
+    return `<tr><td class="num">${esc(m.d)}</td><td>${stateName(m.from)} → <b>${stateName(m.to)}</b></td><td class="r num">${c ? fmt(c, 2) : "—"}</td><td>${md(nx)} 開盤${m.to > m.from ? "買" : "賣"}</td><td>${hit ? `<span class="pos">✓ ${esc(hit.d)} ${fmt(+hit.sh)} 股 @ ${fmt(+hit.px, 2)}</span>` : `<span class="neg">沒找到紀錄</span>`}</td></tr>`; }).join("");
+  let h = `<h2>實戰紀錄：你自己的進出場和損益</h2>
+    <div class="card"><div class="row" style="gap:8px;align-items:flex-end"><label class="f" style="margin:0">實戰從哪一天算起<input id="rs" type="date" value="${esc(start)}"></label><button type="button" class="btn sm ghost" id="rs-reset">用第一筆紀錄（${esc(first)}）</button></div>
+      <div class="muted small">全部用你在交易紀錄記的買賣和存提款算；每天的價值用那天的收盤價（美股乘那天的匯率）。紀錄只存在這支手機，換手機前到「穩金組合」頁按備份。</div></div>
+    <div class="grid g4" style="margin-top:12px">
+      <div class="card kpi"><div class="l">投入本金</div><div class="v num">${wan(last.dep)}</div></div>
+      <div class="card kpi"><div class="l">現在價值（${esc(last.d || "")} 收盤）</div><div class="v num">${wan(last.v)}</div></div>
+      <div class="card kpi"><div class="l">累積賺賠</div><div class="v num ${last.pl >= 0 ? "pos" : "neg"}">${wan(last.pl)}</div><div class="muted small">${last.dep > 0 ? spct(last.pl / last.dep) : ""}</div></div>
+      <div class="card kpi"><div class="l">已結束的回合</div><div class="v num">${done.length} 次</div><div class="muted small">${done.length ? `賺 ${win.length}、賠 ${lose.length}；平均賺 ${wan(avg(win))}、平均賠 ${wan(avg(lose))}` : "還沒有完整買進→賣光的回合"}</div></div></div>
+    <div class="card" style="margin-top:12px"><h3>累積損益（元）</h3><div class="chart"><canvas id="c-real"></canvas></div>
+      <div class="muted small">金色＝你的實際累積賺賠；藍色＝同一段時間、同樣本金照穩金組合規則的紙上模擬，可以看你有沒有落後規則（例如晚下單、少買）。</div></div>
+    <div class="card" style="margin-top:12px"><h3>每一次回合賺多少、賠多少</h3><div class="chart" style="height:240px"><canvas id="c-rounds"></canvas></div>
+      <div class="tw"><table class="tbl small"><tr><th>標的</th><th>買進</th><th>賣光</th><th class="r">投入</th><th class="r">賺賠</th><th class="r">報酬</th><th class="r">交易次數</th></tr>
+      ${RD.map(r => `<tr><td><b>${esc(r.s)}</b></td><td class="num">${esc(r.in)}<br><span class="muted">@ ${fmt(r.pin, 2)}</span></td><td class="num">${r.open ? "<b>還抱著</b>" : esc(r.out)}<br><span class="muted">@ ${fmt(r.pout, 2)}${r.open ? "（現價）" : ""}</span></td><td class="r num">${wan(r.bought)}</td><td class="r num ${(r.open ? r.real + r.un : r.real) >= 0 ? "pos" : "neg"}"><b>${wan(r.open ? r.real + r.un : r.real)}</b>${r.open ? `<br><span class="muted">未實現 ${wan(r.un)}</span>` : ""}</td><td class="r num">${spct(r.pct)}</td><td class="r num">${r.n}</td></tr>`).join("")}</table></div>
+      <div class="muted small">「回合」＝某一個標的從 0 股開始買，到全部賣光為止；中間分批加碼或減碼都算同一回合。報酬＝這回合賺賠 ÷ 這回合總共買進的金額，已扣手續費。</div></div>
+    <div class="card" style="margin-top:12px"><h3>這段期間 00631L 的訊號，你有沒有照做</h3>${sig ? `<div class="tw"><table class="tbl small"><tr><th>訊號日</th><th>部位</th><th class="r">當天收盤</th><th>應該</th><th>你的紀錄</th></tr>${sig}</table></div>` : `<div class="muted small">從 ${esc(start)} 到現在沒有 00631L 訊號。</div>`}
+      <div class="muted small">找訊號後 4 天內同方向的 00631L 買賣紀錄。黃金、QQQ、0050 長抱，只有月初調比例才動。</div></div>
+    <div class="card" style="margin-top:12px"><h3>每個部位現在有多少錢、還能下單多少</h3><div class="small">看「<a href="#cap">資金</a>」頁：每個部位該有、現在有、偏離幾 %，以及「對帳」可以把數字改成跟元大帳戶一樣。交易紀錄記錯了，到「<a href="#tmg">穩金組合</a>」頁的交易紀錄按「編輯」修改。</div></div>`;
+  el.innerHTML = h;
+  $("#rs").addEventListener("change", e => { LS.set("realstart", e.target.value || null); renderReal(); });
+  $("#rs-reset").addEventListener("click", () => { LS.set("realstart", null); renderReal(); });
+  if (!window.Chart) return;
+  const b0 = E[0]; const paper = []; if (b0 && B.eq) { const base = [...B.eq].reverse().find(x => x[0] <= b0.d) || B.eq[0]; for (const x of E) { const q = [...B.eq].reverse().find(y => y[0] <= x.d); if (q) paper.push({ x: x.d, y: x.dep * (q[1] / base[1]) - x.dep }); } }
+  lineChart("c-real", [{ label: "你的累積賺賠", data: E.map(x => ({ x: x.d, y: x.pl })), color: cssVar("--gold") }, { label: "照規則（紙上）", data: paper, color: cssVar("--us") }], false, "");
+  if (charts["c-rounds"]) charts["c-rounds"].destroy();
+  const rr = [...RD].reverse(); const val = r => r.open ? r.real + r.un : r.real;
+  charts["c-rounds"] = new Chart($("#c-rounds"), { type: "bar", data: { labels: rr.map(r => `${r.s} ${r.in.slice(5)}`), datasets: [{ data: rr.map(val), backgroundColor: rr.map(r => val(r) >= 0 ? cssVar("--pos") : cssVar("--neg")) }] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${wan(c.raw)}（${spct(rr[c.dataIndex].pct)}）${rr[c.dataIndex].open ? " 還抱著" : ""}` } } },
+      scales: { x: { ticks: { color: cssVar("--muted") }, grid: { display: false } }, y: { ticks: { color: cssVar("--muted"), callback: v => wan(v) }, grid: { color: cssVar("--line") } } } } });
+}
+
+/* ---------------- 空間：GitHub 免費額度還剩多少 ---------------- */
+async function renderUse() {
+  const el = $("#p-use"); el.innerHTML = `<h2>GitHub 空間和額度</h2><div class="muted">讀取中…</div>`;
+  let U = {}; try { U = await (await fetch("data/usage.json?t=" + Date.now())).json(); } catch (e) {}
+  let live = null; try { const r = await fetch("https://api.github.com/repos/" + (U.repo || "venus52mom-lab/News-learn")); if (r.ok) live = await r.json(); } catch (e) {}
+  const kb = (live && live.size) || U.repo_kb || null; const mb = kb ? kb / 1024 : null;
+  const H = (U.hist || []).filter(x => x.kb); let grow = null;
+  if (H.length >= 2) { const a = H[0], b = H.at(-1); const d = daysBetween(a.d, b.d); if (d >= 3) grow = (b.kb - a.kb) / 1024 / d; }
+  const growEst = grow != null ? grow : 0.35;                 // 還沒累積夠時，用每天約 0.35 MB 估（實測資料檔歷史）
+  const yrs = mb != null ? (1024 - mb) / Math.max(growEst, 0.01) / 365 : null;
+  const F = U.files || {}; const visitKb = ["index.html", "app.js", "app.css", "live.json", "static.json", "obs.json"].reduce((a, k) => a + ((F[k] || {}).gz_kb || 0), 0);
+  const realKb = visitKb + ((F["px.json"] || {}).gz_kb || 0);
+  const lsUse = (() => { try { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += (k.length + (localStorage.getItem(k) || "").length) * 2; } return n; } catch (e) { return null; } })();
+  const nJ = journal().length;
+  const bar = (v, max) => `<div class="meter" style="margin:6px 0"><b style="left:0;width:${Math.min(100, v / max * 100).toFixed(1)}%;background:${v / max > .8 ? "var(--neg)" : "var(--pos)"};opacity:.7"></b></div>`;
+  el.innerHTML = `<h2>GitHub 空間和額度</h2>
+    <div class="muted small">更新：${esc(U.made || "還沒有（下一次自動更新後才有）")}；儲存庫 ${esc(U.repo || "")}（${live ? (live.private ? "私人" : "公開") : U.public ? "公開" : "—"}）</div>
+    <div class="grid g2" style="margin-top:12px">
+      <div class="card"><h3>儲存庫空間</h3><div class="big-n num">${mb != null ? fmt(mb, 1) + " MB" : "—"}</div><div class="small">建議上限 1 GB（GitHub 建議儲存庫小於 1 GB，超過 5 GB 會被要求縮小）</div>${mb != null ? bar(mb, 1024) : ""}
+        <div class="small">每天自動更新大約增加 <b>${fmt(growEst, 2)} MB</b>${grow != null ? "（照最近實際量測）" : "（估計；累積幾天後改用實測）"} → 照這個速度，到 1 GB 還可以用約 <b>${yrs != null ? fmt(yrs, 0) : "—"} 年</b>。</div>
+        <div class="muted small">這個儲存庫也放了 News-learn 其他的東西，所以起始就有幾十 MB。快到上限時，可以把舊的歷史壓縮或搬到新的儲存庫，資料不會不見。</div></div>
+      <div class="card"><h3>你的交易紀錄放在哪裡</h3><div class="big-n num">${nJ} 筆</div><div class="small"><b>不佔 GitHub 空間</b>：交易紀錄、對帳、持股、每日資產快照都只存在這支手機的瀏覽器裡。</div>
+        ${lsUse != null ? `<div class="small">目前用了約 ${fmt(lsUse / 1024, 0)} KB／瀏覽器上限約 5 MB</div>${bar(lsUse / 1024, 5120)}<div class="small">一筆交易約 0.1 KB，一天的資產快照約 0.05 KB → 每年記 200 筆交易＋365 天快照也才約 40 KB，<b>可以記 100 年以上</b>。</div>` : ""}
+        <div class="muted small">風險是換手機或清除瀏覽器資料會不見，記得定期到「穩金組合」頁按「備份」，把文字存到記事本或傳給自己。</div></div>
+      <div class="card"><h3>自動更新（GitHub Actions）</h3><div class="big-n num">${U.runs != null ? U.runs + " 次" : "—"}</div><div class="small">${esc(U.month || "")} 這個月整個儲存庫跑了 ${U.runs ?? "—"} 次、約 ${U.minutes != null ? fmt(U.minutes, 0) : "—"} 分鐘${U.fail ? `，失敗 ${U.fail} 次` : ""}。</div>
+        <div class="small"><b>公開儲存庫完全免費、不限分鐘</b>，不用擔心用完。（私人儲存庫才有每月 2,000 分鐘的限制。）</div>
+        <div class="small">快取（存比特幣 5 分 K 用）：${U.cache_mb != null ? fmt(U.cache_mb, 0) + " MB／上限 10 GB" : "—"}${U.cache_mb != null ? bar(U.cache_mb, 10240) : ""}</div></div>
+      <div class="card"><h3>網站流量（GitHub Pages）</h3><div class="big-n num">${fmt(visitKb, 0)} KB／次</div><div class="small">打開一次控制台大約下載 ${fmt(visitKb, 0)} KB（看「實戰紀錄」會再多 ${fmt((F["px.json"] || {}).gz_kb || 0, 0)} KB）。</div>
+        <div class="small">免費額度：每月約 <b>100 GB</b> 流量、網站本身 1 GB。照這個大小，每個月可以打開約 <b>${visitKb ? fmt(100 * 1024 * 1024 / realKb, 0) : "—"} 次</b>，一天開 50 次也只用掉不到 1%。</div>
+        <div class="muted small">GitHub 不提供網站流量的即時數字，這裡是用檔案大小估的；目前網站檔案約 ${fmt(Object.values(F).reduce((a, x) => a + x.kb, 0) / 1024, 1)} MB／上限 1 GB。</div></div></div>
+    <div class="card" style="margin-top:12px"><h3>結論</h3><div class="small">照現在的用法：儲存庫空間可以用 <b>${yrs != null ? fmt(yrs, 0) : "很多"} 年</b>以上；自動更新免費不限；網站流量用不到 1%；交易紀錄放在手機裡，不佔 GitHub。唯一要注意的是<b>定期備份交易紀錄</b>。</div></div>`;
+}
+
 /* ---------------- 總覽 ---------------- */
 function renderHome() {
   const el = $("#p-home");
@@ -762,7 +880,7 @@ function journalCard(sls, C, H) {
     }).join("") + `</div><div class="muted small">目標＝總資產 × 權重 × 現在的部位（持有 1、半倉 0.5、空手 0）。分批買：每買一批就記一筆，這裡會自動扣掉已經買的；總覽的訊號橫幅也會只顯示「還要買」的數量。</div>`;
   }
   const list = J.map((e, i) => ({ ...e, i })).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 60).map(e => `<tr><td class="num">${esc(e.d)}</td><td>${esc(TNAME[e.t])}</td><td>${esc(e.s || "")}</td>
-    <td class="r num">${e.t === "dep" || e.t === "wd" || e.t === "adj" ? (e.t === "adj" && +e.amt > 0 ? "+" : "") + wan(+e.amt) : e.t === "fix" ? `${+e.sh > 0 ? "+" : ""}${fmt(+e.sh)} 股` : `${fmt(+e.sh)} 股 @ ${fmt(+e.px, 2)}${JSYM[e.s] && JSYM[e.s].ccy === "USD" ? ` 美元（匯率 ${fmt(+e.fx, 2)}）` : ""}`}</td><td><a href="#" data-jdel="${e.i}">刪除</a></td></tr>`).join("");
+    <td class="r num">${e.t === "dep" || e.t === "wd" || e.t === "adj" ? (e.t === "adj" && +e.amt > 0 ? "+" : "") + wan(+e.amt) : e.t === "fix" ? `${+e.sh > 0 ? "+" : ""}${fmt(+e.sh)} 股` : `${fmt(+e.sh)} 股 @ ${fmt(+e.px, 2)}${JSYM[e.s] && JSYM[e.s].ccy === "USD" ? ` 美元（匯率 ${fmt(+e.fx, 2)}）` : ""}`}</td><td style="white-space:nowrap"><a href="#" data-jedit="${e.i}">編輯</a>　<a href="#" data-jdel="${e.i}">刪除</a></td></tr>`).join("");
   return `<div class="card" style="margin-top:12px" id="journal-card"><h3>交易紀錄（分批買賣都記在這裡）</h3>
     <div class="muted small">每次存錢、買進、賣出都記一筆，網頁會算出你現在的股數、平均成本、損益、剩下的現金，下單數量也改用你的真實部位算。只存在這台裝置；換手機前先按「備份」。</div>
     <form id="j-f" class="grid g4" style="margin-top:8px">
@@ -791,10 +909,16 @@ function bindJournal() {
     e.preventDefault(); const t = f.t.value, x = { d: f.d.value || today(), t };
     if (t === "buy" || t === "sell") { x.s = f.s.value; x.px = +f.px.value; x.sh = +f.sh.value; x.fee = +f.fee.value || 0; if (JSYM[x.s].ccy === "USD") x.fx = +f.fx.value || fx(); if (!(x.px > 0 && x.sh > 0)) return; }
     else { x.amt = +f.amt.value; if (!(x.amt > 0)) return; }
-    const J = journal(); J.push(x); LS.set("journal", J); LS.set("jlast", { t, s: f.s.value }); renderTmg();
+    const J = journal(); const ei = f.dataset.edit; if (ei !== undefined && ei !== "" && J[+ei]) J[+ei] = x; else J.push(x); LS.set("journal", J); LS.set("jlast", { t, s: f.s.value }); delete f.dataset.edit; renderTmg();
     setTimeout(() => { const c = document.getElementById("journal-card"); if (c) c.scrollIntoView(); }, 30);
   });
   document.querySelectorAll("[data-jdel]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); const J = journal(); J.splice(+a.dataset.jdel, 1); LS.set("journal", J); renderTmg(); }));
+  document.querySelectorAll("[data-jedit]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault(); const x = journal()[+a.dataset.jedit]; if (!x) return;
+    if (x.t === "adj" || x.t === "fix") { alertMsg("對帳調整不能在這裡改，刪掉後到「資金」頁重新對帳。"); return; }
+    f.d.value = x.d; f.t.value = x.t; if (x.s) f.s.value = x.s; f.px.value = x.px ?? ""; f.sh.value = x.sh ?? ""; f.fee.value = x.fee ?? ""; f.fx.value = x.fx ?? ""; f.amt.value = x.amt ?? "";
+    f.dataset.edit = a.dataset.jedit; sync(); f.querySelector("button[type=submit]").textContent = "儲存修改"; f.scrollIntoView({ block: "center" });
+  }));
   $("#j-copy").addEventListener("click", async () => { const v = $("#j-bk").value; try { await navigator.clipboard.writeText(v); $("#j-msg").textContent = "已複製"; } catch (e) { $("#j-bk").select(); $("#j-msg").textContent = "請手動複製上面的文字"; } });
   $("#j-restore").addEventListener("click", () => { try { const J = JSON.parse($("#j-bk").value); if (!Array.isArray(J)) throw 0; LS.set("journal", J); renderTmg(); } catch (e) { $("#j-msg").textContent = "格式不對，還原失敗"; } });
 }

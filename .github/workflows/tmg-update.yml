@@ -11,6 +11,7 @@ on:
     paths: ["tmg/scripts/*.py", ".github/workflows/tmg-update.yml"]
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: tmg-data
   cancel-in-progress: false
@@ -39,9 +40,14 @@ jobs:
         run: python3 tmg/scripts/rb_live.py
         continue-on-error: true
         timeout-minutes: 12
+      - name: GitHub 用量
+        run: python3 tmg/scripts/usage.py
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Commit
         run: |
           git config user.name "tmg-bot"
           git config user.email "tmg-bot@users.noreply.github.com"
-          git add tmg/data/live.json tmg/data/px.json tmg/data/notified.json tmg/data/obs.json
+          git add tmg/data/live.json tmg/data/px.json tmg/data/notified.json tmg/data/obs.json tmg/data/usage.json
           git diff --cached --quiet || (git commit -m "台美金三腳訊號 $(TZ=Asia/Taipei date '+%F %R')" && git pull --rebase && git push)
