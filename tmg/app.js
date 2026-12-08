@@ -341,6 +341,35 @@ function whyNow(sl) {
     ({ 1: `全倉；收盤跌到 ${fmt(lv.stop, 2)} 以下就減碼／出場`, 0.5: `半倉；收盤跌破 20 日線（約 ${fmt(lv.ma20, 2)}）就全部出場` }[e] || `空手；收盤站上 20 日線（約 ${fmt(lv.ma20, 2)}）就進場`);
 }
 
+/* ---------------- 今天的訊號（不看持股，每天固定顯示） ---------------- */
+function signalCard(sls) {
+  const d0 = (sls.find(x => x.sig_date) || {}).sig_date || "";
+  const changed = sls.filter(sl => sl.last_change && sl.last_change.date === sl.sig_date && sl.kind !== "hold");
+  const dd = +today().slice(8, 10);
+  const rows = sls.map(sl => {
+    const lv = sl.lvNow || sl.lv || {}, e = sl.stateNow; let today_ = "", next = "";
+    if (sl.kind === "hold") { today_ = "長期持有，沒有進出場訊號"; next = dd <= 7 ? "這個月第一個交易日檢查比例（偏離超過 15% 才調）" : "下個月第一個交易日檢查比例"; }
+    else if (sl.kind === "trend") {
+      const ch = sl.last_change && sl.last_change.date === sl.sig_date; today_ = ch ? `<b class="neg">今天有訊號：${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}</b>` : "今天沒有訊號";
+      next = e > 0 ? `QQQ 收盤跌破 ${sl.n} 日線（約 ${fmt(lv.ma, 2)}）就出場` : `QQQ 收盤站上 ${sl.n} 日線（約 ${fmt(lv.ma, 2)}）就進場`;
+    } else {
+      const ch = sl.last_change && sl.last_change.date === sl.sig_date;
+      today_ = ch ? `<b class="neg">今天有訊號：${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}</b>` : `今天沒有訊號${sl.last_change ? `（上次 ${esc(sl.last_change.date)}：${stateName(sl.last_change.from)} → ${stateName(sl.last_change.to)}）` : ""}`;
+      const m = lv.ma20_next || lv.ma20, st = lv.stop_next || lv.stop, c = lv.c;
+      const gap = x => c ? `${x >= c ? "還要漲" : "還差跌"} ${pct(Math.abs(x / c - 1), 1)}` : "";
+      if (e === 0) next = `收盤站上約 <b class="num">${fmt(m, 2)}</b> 就<b>進場</b>（${gap(m)}）`;
+      else if (e === 0.5) next = `收盤跌破約 <b class="num">${fmt(m, 2)}</b> 就<b>全部出場</b>（${gap(m)}）`;
+      else next = `收盤跌到約 <b class="num">${fmt(st, 2)}</b> 以下就<b>減碼</b>（${gap(st)}）`;
+      if (lv.c) today_ += `<br><span class="muted">收盤 ${fmt(lv.c, 2)}、20 日線 ${fmt(lv.ma20, 2)}、離 60 日高點 ${spct(lv.dd)}</span>`;
+    }
+    return `<tr><td><b>${esc(SHORT[sl.key])}</b><br><span class="chip ${stateCls(sl.stateNow)}">${stateName(sl.stateNow)}</span></td><td>${today_}</td><td>${next}</td></tr>`;
+  }).join("");
+  return `<div class="card"><div class="row"><h3 style="margin:0">今天的訊號</h3><span class="sp"></span><span class="muted small">依 ${esc(d0)} 收盤</span></div>
+    <div class="banner ${changed.length ? "bad" : "ok"}" style="margin-top:8px">${changed.length ? `🔔 <b>有訊號</b>：${changed.map(sl => `${esc(SHORT[sl.key])} ${stateName(sl.last_change.from)} → <b>${stateName(sl.last_change.to)}</b>`).join("、")}。${nextTradeDay() ? `${md(nextTradeDay())} 開盤執行，下面會算要買賣多少。` : ""}` : `✓ <b>今天沒有新訊號</b>，維持現在的部位，什麼都不用做。`}</div>
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>部位</th><th>今天</th><th>下一個訊號</th></tr>${rows}</table></div>
+    <div class="muted small">每天台股收盤後（約 14:40、15:40）自動更新。「還要漲／還差跌」是跟今天收盤比；20 日線每天會變，以每天更新的數字為準。</div></div>`;
+}
+
 /* ---------------- 今天要做什麼：一步一步（錢從哪裡來、到哪裡去） ---------------- */
 const ACCT = { TW50h: "tw", T50h: "tw", GOLD: "us", QQQh: "us", TQQQ200: "us" };
 function bizAdd(d, n) { const x = new Date(d + "T12:00:00"); let k = 0; while (k < n) { x.setDate(x.getDate() + 1); const w = x.getDay(); if (w && w < 6) k++; } return x.toISOString().slice(0, 10); }
@@ -914,8 +943,8 @@ function renderHome() {
   const C = capital(); const H = holdings();
   const sig = newSignals(sls);
   const st = staleList();
-  let h = "";
-  // 1) 新訊號：大橫幅
+  let h = signalCard(sls);
+  // 1) 新訊號：大橫幅（依持股算要買賣多少）
   for (const s of sig) {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
     if (H) {                                   // 有持股／交易紀錄：用「目標 − 你現在已有的」算還要買賣多少（分批買過的會扣掉）
