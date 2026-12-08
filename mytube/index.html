@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-ver="20261206b">
+<html lang="zh-Hant" data-ver="20261208a">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261206b">
+<link rel="stylesheet" href="styles.css?v=20261208a">
 </head>
 <body>
 <div id="app">
@@ -124,6 +124,16 @@
       <div id="kHome" hidden>
         <p class="hint" style="padding:4px 14px 0">選一首歌開始練唱：大字報歌詞、音高線、你的聲音小點點和分數。可以按「去人聲」只留伴奏。<b>建議戴耳機</b>，麥克風才不會收到喇叭的歌聲。</p>
         <div class="music-list" id="kList"></div>
+      </div>
+      <div id="orgHome" hidden>
+        <p class="hint" style="padding:4px 14px 0">一次選<b>幾千張照片和影片</b>，自動分成 <b>🏞️ 人物風景</b>、<b>📝 文字</b>（截圖、文件）、<b>🔞 敏感</b>（色情、暴露），不確定的放 <b>❓ 待確認</b> 給你看。每一組都可以直接<b>做成一支影片</b>（每張 3 秒、可加背景音樂）。<br>🔒 全部在手機上辨識，照片不會上傳。</p>
+        <div class="card" style="margin:10px 14px">
+          <p class="hint" style="margin:0 0 6px"><b>選到的影片要放哪？</b></p>
+          <div class="seg small" id="orgVidSeg"><button data-v="with">跟人物風景放一起</button><button data-v="own">影片自己一組</button></div>
+          <button class="big-btn" id="orgGo" style="margin-top:10px">📥 選照片和影片（可以一次選幾千張）</button>
+          <p class="hint" style="margin:6px 0 0">第一次用會下載辨識模型約 7MB（之後就不用）。在相簿選擇畫面，手指按住往下拖可以一次選一大片。</p>
+        </div>
+        <div id="orgList"></div>
       </div>
       <div id="phHome" hidden>
         <p class="hint" style="padding:4px 14px 0" id="phHomeHint">從手機照片匯入，一張一張接起來，加轉場、文字、背景音樂，做成<b>短影片</b>或 <b>PPT 簡報</b>。</p>
@@ -371,6 +381,27 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   <button data-m="ph">🖼️ 照片工作室<small>照片做成短影片或 PPT</small></button>
   <button data-m="mix">🎞️ 綜合工作室<small>影片＋照片＋背景音樂，做成短影片</small></button>
   <button data-m="k">🎤 歌唱工作室<small>歌詞大字報、音高線、去人聲，練習唱歌</small></button>
+  <button data-m="org">🗂 相簿整理器<small>幾千張照片自動分成文字、人物風景、敏感照片，各做成一支影片</small></button>
+</div>
+<input type="file" id="orgFile" accept="image/*,video/*" multiple hidden>
+<div class="org-review" id="orgReview" hidden>
+  <div class="rd-top">
+    <button class="icon-btn" id="orgRvClose" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="rd-title" id="orgRvTitle"></div>
+    <button class="pill-btn" id="orgOne">一張一張看</button>
+  </div>
+  <div class="org-tools"><span id="orgSelN">點照片來選取</span><button class="org-b" id="orgAll">全選</button></div>
+  <div class="org-grid" id="orgGrid"></div>
+  <div class="org-bar"><button class="org-b danger" id="orgDel" disabled>🗑 刪除</button><button class="org-b" id="orgMove" disabled>↪ 移到別組</button></div>
+  <p class="hint org-tip">點一下選取，長按放大看。</p>
+  <div class="org-viewer" id="orgViewer" hidden>
+    <div class="rd-top">
+      <button class="icon-btn" id="orgVBack" aria-label="回九宮格"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="rd-title" id="orgVN"></div><span style="width:40px"></span>
+    </div>
+    <div class="org-vstage" id="orgVStage"><button class="org-arrow l" id="orgVPrev">‹</button><img id="orgVImg" alt=""><video id="orgVVid" controls playsinline hidden></video><button class="org-arrow r" id="orgVNext">›</button></div>
+    <div class="org-vbar"><button class="org-b danger" id="orgVDel">🗑 刪除</button><button class="org-b" id="orgVMove">↪ 移到別組</button><button class="org-b main" id="orgVKeep">✓ 保留，下一張</button></div>
+  </div>
 </div>
 <div class="studio ph-editor" id="phEditor" hidden>
   <div class="rd-top">
@@ -487,13 +518,15 @@ curl -sLo mt.py https://raw.githubusercontent.com/venus52mom-lab/News-learn/main
   </div>
 </div>
 
-<script src="app.js?v=20261206b"></script>
-<script src="books.js?v=20261206b"></script>
-<script src="lyrics-pick.js?v=20261206b"></script>
-<script src="lyrics.js?v=20261206b"></script>
-<script src="melody.js?v=20261206b"></script>
-<script src="karaoke.js?v=20261206b"></script>
-<script src="studio.js?v=20261206b"></script>
-<script src="photo.js?v=20261206b"></script>
+<script src="app.js?v=20261208a"></script>
+<script src="books.js?v=20261208a"></script>
+<script src="lyrics-pick.js?v=20261208a"></script>
+<script src="lyrics.js?v=20261208a"></script>
+<script src="melody.js?v=20261208a"></script>
+<script src="karaoke.js?v=20261208a"></script>
+<script src="studio.js?v=20261208a"></script>
+<script src="organizer-ai.js?v=20261208a"></script>
+<script src="organizer.js?v=20261208a"></script>
+<script src="photo.js?v=20261208a"></script>
 </body>
 </html>

@@ -5,8 +5,8 @@
 'use strict';
 
 /* ---------------- 工作室下拉選單：影片音樂工作室／照片工作室 ---------------- */
-const STMODES = { vm: '🎬 影片／音樂工作室', ph: '🖼️ 照片工作室', mix: '🎞️ 綜合工作室', k: '🎤 歌唱工作室' };
-const curMode = () => ({ ph: 'ph', mix: 'mix', k: 'k' }[LS.get('stmode')] || 'vm');
+const STMODES = { vm: '🎬 影片／音樂工作室', ph: '🖼️ 照片工作室', mix: '🎞️ 綜合工作室', k: '🎤 歌唱工作室', org: '🗂 相簿整理器' };
+const curMode = () => ({ ph: 'ph', mix: 'mix', k: 'k', org: 'org' }[LS.get('stmode')] || 'vm');
 const HOME_HINT = {
   ph: '從手機照片匯入，一張一張接起來，加轉場、文字、背景音樂，做成<b>短影片</b>或 <b>PPT 簡報</b>。',
   mix: '<b>影片和照片</b>都可以放進來，排好順序、剪掉不要的部分，加轉場、文字和背景音樂，做成<b>短影片</b>。可以選音樂要蓋過影片聲音、小小聲，還是播影片時不放音樂。',
@@ -14,13 +14,15 @@ const HOME_HINT = {
 function applyStudioMode() {
   const m = curMode();
   $('#stVM').hidden = m !== 'vm';
-  $('#phHome').hidden = m === 'vm' || m === 'k';
+  $('#phHome').hidden = m === 'vm' || m === 'k' || m === 'org';
+  $('#orgHome').hidden = m !== 'org';
   $('#kHome').hidden = m !== 'k';
   if (m === 'ph' || m === 'mix') $('#phHomeHint').innerHTML = HOME_HINT[m];
   $('#stModeLbl').textContent = STMODES[m];
   $$('#stMenu [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   if (m === 'ph' || m === 'mix') renderPhHome();
   if (m === 'k') window.renderKHome?.();
+  if (m === 'org') window.renderOrgHome?.();
 }
 function openStudioMenu(anchor) {
   const menu = $('#stMenu'), r = anchor.getBoundingClientRect();
@@ -367,18 +369,17 @@ function trimSheet(i) {
   lbl();
   slideBlob(p, s).then(bl => { if (!bl) return; url = URL.createObjectURL(bl); const v = $('#phTrimV'); if (v) { v.src = url; v.currentTime = a; } });
 }
-async function shrinkPhoto(file) {
-  const bmp = await createImageBitmap(file);
+async function shrinkPhoto(file, given) {   // given：已經解碼好的照片（相簿整理器用，省一次解碼）
+  const bmp = given || await createImageBitmap(file);
   const MAX = 1600, k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));   // 影片最大 1280，1600 夠清楚又省空間（2000 張也放得下）
   const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(bmp, 0, 0, w, h);
-  bmp.close?.();
+  if (!given) bmp.close?.();
   const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('轉換失敗')), 'image/jpeg', 0.86));
   const tk = 160 / Math.max(w, h), t = document.createElement('canvas');
   t.width = Math.round(w * tk); t.height = Math.round(h * tk);
   t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
-  bmp.close?.();
   c.width = c.height = 1;   // 馬上釋放記憶體（照片很多時 iPhone 才不會當掉）
   return { blob, thumb: t.toDataURL('image/jpeg', 0.7), w, h };
 }
