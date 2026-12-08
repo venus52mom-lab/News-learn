@@ -12,6 +12,30 @@
     frames: { name: '拆出來的照片', icon: '🖼️' },
   };
   const orgKey = id => 'org_' + id;
+
+  /* 選很多照片時：iPhone 按 ✓ 之後要先把照片複製、轉檔好才交給網頁（這段網頁看不到、也沒辦法加快），
+     所以先在後面放一個「iPhone 正在準備照片」的畫面，照片選擇器一關掉就看得到，照片到了就換成真正的進度條。 */
+  function pickWait(input) {
+    input.value = '';
+    input.click();                       // iPhone 規定：要在點擊當下打開
+    const t0 = Date.now();
+    openSheet(`<h4>📲 iPhone 正在準備你選的照片…</h4>
+      <div class="org-spin"></div>
+      <p style="text-align:center;font-size:20px;font-weight:800;margin:4px 0" id="pwT">0 秒</p>
+      <p class="hint" style="padding:0 20px">按 ✓ 之後，iPhone 要先把每張照片複製、轉成網頁能讀的格式，才會交給 myTube。<b>選很多張時要等一下（幾百張約 1～3 分鐘）</b>，這段時間 iPhone 不會顯示進度，請不要重按。照片一到就會出現進度條。</p>
+      <p class="hint" style="padding:0 20px">💡 一次選 300～500 張會比較快，可以用「➕ 再加照片」分幾次加進同一次整理。</p>
+      <button class="sheet-item" data-a="no">取消</button>`);
+    const tick = setInterval(() => {
+      const e = $('#pwT'); if (!e) return clearInterval(tick);
+      const sec = Math.round((Date.now() - t0) / 1000);
+      e.textContent = sec < 60 ? `${sec} 秒` : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+    }, 1000);
+    const stop = () => { clearInterval(tick); input.removeEventListener('cancel', onCancel); };
+    const onCancel = () => { stop(); if ($('#pwT')) { $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true; } };
+    input.addEventListener('cancel', onCancel);
+    input.addEventListener('change', stop, { once: true });
+  }
+  window.pickWait = pickWait;
   const O = { list: [], cur: null };
 
   /* ---------------- 首頁 ---------------- */
@@ -30,16 +54,21 @@
           <button class="org-b" data-a="rev" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>🔎 檢查</button>
           ${g === 'frames' ? `<button class="org-b main" data-a="save" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>💾 存到手機</button>` : `<button class="org-b main" data-a="make" data-o="${o.id}" data-g="${g}" ${n ? '' : 'disabled'}>🎬 做成影片</button>`}</div>`;
       }).join('');
-      return `<div class="org-card"><div class="org-h"><b>${esc(o.name)}</b><button class="more-btn" data-a="more" data-o="${o.id}">${ICON.more}</button></div>${rows}</div>`;
+      return `<div class="org-card"><div class="org-h"><b>${esc(o.name)}</b><span>${o.src === 'video' ? '' : `<button class="org-b" data-a="add" data-o="${o.id}">➕ 再加照片</button>`}<button class="more-btn" data-a="more" data-o="${o.id}">${ICON.more}</button></span></div>${rows}</div>`;
     }).join('');
   }
   window.renderOrgHome = renderOrgHome;
   $('#orgVidSeg').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; LS.set('orgVid', b.dataset.v); renderOrgHome(); };
-  $('#orgGo').onclick = () => { $('#orgFile').value = ''; $('#orgFile').click(); };
-  $('#orgFile').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) runOrganize(fs); };
+  $('#orgGo').onclick = () => { O.addTo = null; pickWait($('#orgFile')); };
+  $('#orgFile').onchange = async e => {
+    const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+    const base = O.addTo ? await DB.get('kv', orgKey(O.addTo)) : null; O.addTo = null;
+    runOrganize(fs, base);
+  };
   $('#orgList').onclick = async e => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const o = O.list.find(x => x.id === b.dataset.o); if (!o) return;
+    if (b.dataset.a === 'add') { O.addTo = o.id; return pickWait($('#orgFile')); }
     if (b.dataset.a === 'rev') return review(o, b.dataset.g);
     if (b.dataset.a === 'save') { const p = await DB.get('kv', projKey(o.groups[b.dataset.g])); if (p) saveSheet(p, p.slides.map(x => x.id)); return; }
     if (b.dataset.a === 'make') { const p = await DB.get('kv', projKey(o.groups[b.dataset.g])); if (p) openEditor(p); return; }
@@ -64,23 +93,28 @@
       trans: 'fade', tdur: 0.6, kb: true, amix: 'duck', music: null, slides: [], created: Date.now(), updated: Date.now(), org: o.id,
     };
   }
-  async function runOrganize(files) {
+  async function runOrganize(files, base) {
     const n = files.length, t0 = Date.now(), vidMode = LS.get('orgVid') || 'with';
     const d = new Date();
-    const o = { id: uid(), name: `整理 ${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, created: Date.now(), groups: {}, total: n };
+    // base：「➕ 再加照片」時加進原本那次整理，各組接在後面
+    const o = base || { id: uid(), name: `整理 ${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, created: Date.now(), groups: {}, total: 0 };
+    o.total = (o.total || 0) + n;
     const hasVid = files.some(isVideo);
     const P = {};
+    if (base) for (const [g, pid] of Object.entries(base.groups)) { const p = await DB.get('kv', projKey(pid)); if (p) P[g] = p; }
     for (const g of ['people', 'text', 'sens', 'maybe', ...(hasVid && vidMode === 'own' ? ['video'] : [])]) {
       const kind = hasVid && (g === 'video' || g === 'sens' || g === 'maybe' || (g === 'people' && vidMode === 'with')) ? 'mix' : 'photo';
+      if (P[g]) { if (kind === 'mix') P[g].kind = 'mix'; continue; }
       P[g] = newGroupProject(o, g, kind); o.groups[g] = P[g].id;
     }
     const cnt = Object.fromEntries(Object.keys(P).map(g => [g, 0]));
+    const startLen = Object.fromEntries(Object.entries(P).map(([g, p]) => [g, p.slides.length]));
     let done = 0, fail = 0, stop = false, quota = false, next = 0;
     try { await navigator.storage?.persist?.(); } catch {}
     let room = '';
     try { const est = await navigator.storage?.estimate?.(); if (est?.quota && est.quota - (est.usage || 0) < n * 330e3) room = `⚠️ 手機給 myTube 的空間可能不夠放全部（大約夠 ${Math.max(0, Math.floor((est.quota - (est.usage || 0)) / 330e3))} 張），放不下時會自動停下來。`; } catch {}
     let wake = null; try { wake = await navigator.wakeLock?.request('screen'); } catch {}
-    openSheet(`<h4>🗂 整理中…</h4>
+    openSheet(`<h4>🗂 ${base ? `加進「${esc(o.name)}」中…` : '整理中…'}</h4>
       <p style="text-align:center;font-size:22px;font-weight:800;margin:6px 0" id="orgN">0 / ${n}</p>
       <div class="ph-imp-bar"><div id="orgBar"></div></div>
       <p class="hint" style="text-align:center;margin:6px 20px" id="orgEta">準備中…</p>
@@ -151,14 +185,14 @@
     try { await wake?.release(); } catch {}
     closeSheetNow();
     renderOrgHome();
-    summary(o, cnt, { fail, stop, quota });
+    summary(o, cnt, { fail, stop, quota, base: !!base });
   }
   function closeSheetNow() { $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true; }
 
   function summary(o, cnt, st) {
     const lines = Object.keys(o.groups).map(g => `<div class="org-sum"><span>${GROUPS[g].icon} ${GROUPS[g].name}</span><b>${cnt[g]}</b></div>`).join('');
     const has = g => o.groups[g] && cnt[g];
-    openSheet(`<h4>${st.quota ? '⚠️ 手機空間不夠，先整理到這裡' : st.stop ? '⏹ 已停止，整理好的如下' : '✅ 整理好了！'}</h4>
+    openSheet(`<h4>${st.quota ? '⚠️ 手機空間不夠，先整理到這裡' : st.stop ? '⏹ 已停止，整理好的如下' : st.base ? '✅ 這次加進來的分好了！' : '✅ 整理好了！'}</h4>
       ${lines}
       ${st.fail ? `<p class="hint" style="padding:0 20px">${st.fail} 個檔案讀不出來，沒有放進去。</p>` : ''}
       ${has('text') ? `<p style="padding:6px 20px 0;margin:0;font-weight:700">要整理文字照片嗎？可以一張一張或九宮格看，刪掉不要的。</p>
@@ -337,7 +371,7 @@
   /* ---------------- 影片拆回照片 ----------------
      找出影片裡每一張不同的照片（慢慢放大、淡入淡出不算新照片），
      每張取正中間最清楚的一格，原尺寸存下來；照片工作室做的影片會自動切掉旁邊的模糊背景。 */
-  $('#orgUnGo').onclick = () => { $('#orgVidFile').value = ''; $('#orgVidFile').click(); };
+  $('#orgUnGo').onclick = () => pickWait($('#orgVidFile'));
   $('#orgVidFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) unpackVideo(f); };
   const seekTo = (v, t) => new Promise(res => {
     let ok = false; const done = () => { if (ok) return; ok = true; v.removeEventListener('seeked', done); res(); };

@@ -131,8 +131,8 @@ $('#phNew').onclick = () => {
         music: null, slides: [], created: Date.now(), updated: Date.now(),
       };
       $('#phFile').accept = 'image/*,video/*';
-      $('#phFile').click();
       openEditor(p, true);
+      pickWait($('#phFile'));
     });
     return;
   }
@@ -150,8 +150,8 @@ $('#phNew').onclick = () => {
       music: null, slides: [], created: Date.now(), updated: Date.now(),
     };
     $('#phFile').accept = 'image/*';
-    $('#phFile').click();             // iPhone 規定：要在點擊當下打開照片選擇
     openEditor(p, true);
+    pickWait($('#phFile'));            // iPhone 規定：要在點擊當下打開照片選擇（pickWait 會馬上開）
   });
 };
 
@@ -253,7 +253,7 @@ $('#phSlides').onclick = e => {
   }
   saveProj(); renderSlides(); updTime(); drawAt(Math.min(PH.t, totalDur(p)));
 };
-$('#phAdd').onclick = () => $('#phFile').click();
+$('#phAdd').onclick = () => pickWait($('#phFile'));
 $('#phFile').onchange = e => {
   const files = [...e.target.files]; e.target.value = '';
   if (files.length && PH.p) importPhotos(files);
