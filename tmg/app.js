@@ -459,16 +459,15 @@ async function inflateB64(s) {
   if (s[0] === "Z") { const ds = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return await new Response(ds).text(); }
   return new TextDecoder().decode(raw);
 }
-async function qrPayload() {   // 先試「完整版」（全部交易＋設定）；放不下就用「精簡版」（現在的持股、成本、現金、本金）
+const QR_CHUNK = 1800;   // 每張 QR code 放的字數（留餘裕，手機截圖也讀得到）
+async function qrPayload() {
   const all = bkAll(); const J = journal();
   const full = { v: 1, m: "full", j: packJ(J), o: { tmg_hold: all.tmg_hold, tmg_cap: all.tmg_cap, tmg_usdmode: all.tmg_usdmode, tmg_realstart: all.tmg_realstart, tmg_yrec: all.tmg_yrec } };
-  let z = await deflateB64(JSON.stringify(full)); if (z.length <= 2200) return { z, mode: "full", n: J.length };
-  const L = ledger(); const d = today(); const es = [];
-  if (L.dep) es.push({ d, t: "dep", amt: Math.round(L.dep) });
-  for (const [sym, P] of Object.entries(L.pos)) if (P.sh > 0) { const f = JSYM[sym].ccy === "USD" ? fx() : 1; es.push({ d, t: "buy", s: sym, sh: P.sh, px: +(P.cost / P.sh / f).toFixed(4), fee: 0, ...(f !== 1 ? { fx: +f.toFixed(3) } : {}) }); }
-  const cashAfter = L.dep - es.filter(e => e.t === "buy").reduce((a, e) => a + e.sh * e.px * (e.fx || 1), 0); const adj = Math.round(L.cash - cashAfter); if (adj) es.push({ d, t: "adj", amt: adj });
-  const lite = { v: 1, m: "lite", j: packJ(es), o: full.o };
-  z = await deflateB64(JSON.stringify(lite)); return { z, mode: "lite", n: J.length };
+  const z = await deflateB64(JSON.stringify(full));
+  const id = (() => { let h = 0; for (let i = 0; i < z.length; i++) h = (h * 31 + z.charCodeAt(i)) >>> 0; return h.toString(36).slice(0, 6); })();
+  const n = Math.max(1, Math.ceil(z.length / QR_CHUNK)); const parts = [];
+  for (let i = 0; i < n; i++) parts.push(`SG2:${id}:${i + 1}/${n}:` + z.slice(i * QR_CHUNK, (i + 1) * QR_CHUNK));
+  return { parts, n: J.length, id };
 }
 function csvOf(J) {
   const h = ["日期", "類型", "標的", "股數", "價格", "手續費", "匯率", "金額"]; const q = v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v;
@@ -495,7 +494,7 @@ function backupCard() {
     <button type="button" class="btn sm" id="bk-snap">產生總結截圖頁</button>
     <div id="bk-snap-out"></div>
     <h3 style="margin-top:12px">在新手機還原</h3>
-    <label class="f">選擇備份檔（.json／.csv）或截圖（圖片）<input type="file" id="bk-file" accept=".json,.csv,application/json,text/csv,image/*"></label>
+    <label class="f">選擇備份檔（.json／.csv）或截圖（圖片，可以一次選好幾張）<input type="file" id="bk-file" multiple accept=".json,.csv,application/json,text/csv,image/*"></label>
     <div id="bk-prev"></div></div>`;
 }
 async function bkPreview(obj, label) {
@@ -514,39 +513,60 @@ function bindBackup() {
   $("#bk-snap").addEventListener("click", async () => {
     const out = $("#bk-snap-out"); out.innerHTML = `<div class="muted small">產生中…</div>`;
     try { await loadJs(QR_GEN); } catch (e) { out.innerHTML = `<div class="banner warn small">QR code 工具載入失敗（網路問題），請改用方法一下載檔案。</div>`; return; }
-    const { z, mode, n } = await qrPayload(); const qr = qrcode(0, "L"); qr.addData("STABLEGOLD1:" + z); qr.make();
+    const { parts, n, id } = await qrPayload(); const N = parts.length;
+    const svg = t => { const q = qrcode(0, "L"); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }).replace("<svg ", '<svg style="width:100%;max-width:360px;height:auto" '); };
     const H = holdings(); const L = H && H.L; const sls = sleevesNow();
     const rows = L ? Object.entries(L.pos).filter(([, p]) => p.sh > 0).map(([k, p]) => { const f = JSYM[k].ccy === "USD" ? fx() : 1; const pr = k === "GLDM" ? (px("GLDM") || px("GLD") / 5) : px(k); return `<tr><td>${esc(k)}</td><td class="r num">${fmt(p.sh)}</td><td class="r num">${fmt(p.cost / p.sh / f, 2)}</td><td class="r num">${wan(p.sh * (pr || 0) * f)}</td></tr>`; }).join("") : "";
-    out.innerHTML = `<div id="bk-shot" style="margin-top:10px;background:#fff;color:#111;border-radius:12px;padding:14px;max-width:420px">
-      <div style="font-weight:700;font-size:17px">穩金組合 備份總結</div><div style="font-size:12px;color:#555">${esc(new Date().toLocaleString("zh-TW"))}・${mode === "full" ? `完整（${n} 筆交易）` : `精簡（目前持股和現金；${n} 筆明細請用檔案備份）`}</div>
+    const box = (i, inner) => `<div class="bk-shot" id="bk-shot${i === 0 ? "" : "-" + i}" style="margin-top:10px;background:#fff;color:#111;border-radius:12px;padding:14px;max-width:420px">${inner}
+      <div style="margin-top:8px;display:flex;justify-content:center">${svg(parts[i])}</div>
+      <div style="font-size:12px;color:#111;text-align:center;font-weight:700">第 ${i + 1} 張／共 ${N} 張（代號 ${esc(id)}）</div>
+      <div style="font-size:11px;color:#666;text-align:center">到新手機「資金」頁 →「在新手機還原」→ 一次選好 ${N} 張截圖</div></div>`;
+    const head = `<div style="font-weight:700;font-size:17px">穩金組合 備份總結</div><div style="font-size:12px;color:#555">${esc(new Date().toLocaleString("zh-TW"))}・完整備份（${n} 筆交易，共 ${N} 張 QR code）</div>
       <table style="width:100%;font-size:13px;border-collapse:collapse;margin-top:6px"><tr style="color:#666"><td>標的</td><td style="text-align:right">股數</td><td style="text-align:right">均價</td><td style="text-align:right">市值</td></tr>${rows}
       <tr><td>現金</td><td></td><td></td><td style="text-align:right">${L ? wan(L.cash) : "—"}</td></tr></table>
-      <div style="font-size:13px;margin-top:4px">投入本金 ${L ? wan(L.dep) : "—"}・總資產 ${H ? wan(H.v.total) : "—"}・00631L ${stateName((sls.find(x => x.key === "TW50h") || {}).stateNow || 0)}</div>
-      <div style="margin-top:8px;display:flex;justify-content:center">${qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true }).replace("<svg ", '<svg style="width:100%;max-width:360px;height:auto" ')}</div>
-      <div style="font-size:11px;color:#666;text-align:center">到新手機「資金」頁 →「在新手機還原」→ 選這張截圖</div></div>
-      <div class="muted small" style="margin-top:6px">現在就截圖這一塊（整個白色框都要截到、QR code 不要被裁掉）。${mode === "lite" ? "交易明細太多放不進 QR code，所以這張只帶「目前的持股、成本、現金、本金」；要完整的歷史請用方法一。" : ""}</div>`;
+      <div style="font-size:13px;margin-top:4px">投入本金 ${L ? wan(L.dep) : "—"}・總資產 ${H ? wan(H.v.total) : "—"}・00631L ${stateName((sls.find(x => x.key === "TW50h") || {}).stateNow || 0)}</div>`;
+    out.innerHTML = parts.map((_, i) => box(i, i === 0 ? head : `<div style="font-weight:700">穩金組合 備份（續）</div>`)).join("") +
+      `<div class="banner ${N > 1 ? "warn" : "info"} small" style="margin-top:8px">${N > 1 ? `資料比較多，分成 <b>${N} 張</b>。請<b>每一個白色框各截一張圖</b>（共 ${N} 張），QR code 不要被裁掉；還原時要 ${N} 張全部一起選。` : "截圖這一個白色框（QR code 不要被裁掉）。"}${N > 6 ? " 張數很多，建議改用方法一下載檔案比較方便。" : ""}</div>`;
     $("#bk-shot").scrollIntoView({ block: "center" });
   });
+  const got = window.__bkParts || (window.__bkParts = {});   // 截圖拼圖：{代號: {共幾張, 各張內容}}
+  async function readQr(file) {
+    const img = await createImageBitmap(file); const found = [];
+    for (const W of [img.width, 1600, 1100, 800]) {
+      const sc = Math.min(1, W / img.width); const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height); const d = g.getImageData(0, 0, c.width, c.height);
+      const r = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" }); if (r && /^(SG2:|STABLEGOLD1:)/.test(r.data)) { found.push(r.data); break; }
+    }
+    return found[0] || null;
+  }
+  async function useZ(z, label) {
+    const o = JSON.parse(await inflateB64(z));
+    const obj = { ...Object.fromEntries(Object.entries(o.o || {}).filter(([, v]) => v !== undefined)), tmg_journal: unpackJ(o.j) };
+    return bkPreview(obj, label);
+  }
   $("#bk-file").addEventListener("change", async e => {
-    const f = e.target.files[0]; if (!f) return; const box = $("#bk-prev"); box.innerHTML = `<div class="muted small">讀取中…</div>`;
+    const files = [...e.target.files]; if (!files.length) return; const box = $("#bk-prev"); box.innerHTML = `<div class="muted small">讀取中…</div>`;
     try {
-      if (f.type.startsWith("image/")) {
-        await loadJs(QR_READ);
-        const img = await createImageBitmap(f); let best = null;
-        for (const W of [img.width, 1600, 1100, 800]) {
-          const sc = Math.min(1, W / img.width); const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
-          const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height); const d = g.getImageData(0, 0, c.width, c.height);
-          const r = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" }); if (r && r.data.startsWith("STABLEGOLD1:")) { best = r.data; break; }
-        }
-        if (!best) throw new Error("截圖裡找不到穩金組合的 QR code。請確認 QR code 完整、沒有被裁掉，或改用檔案。");
-        const o = JSON.parse(await inflateB64(best.slice(12)));
-        const obj = { ...Object.fromEntries(Object.entries(o.o || {}).filter(([, v]) => v !== undefined)), tmg_journal: unpackJ(o.j) };
-        return bkPreview(obj, o.m === "full" ? "截圖（完整版）" : "截圖（精簡版：目前持股和現金）");
+      const imgs = files.filter(f => f.type.startsWith("image/")), others = files.filter(f => !f.type.startsWith("image/"));
+      if (others.length) {
+        const f = others[0]; const txt = await f.text();
+        if (/\.csv$/i.test(f.name) || f.type.includes("csv")) { const J = parseCsv(txt); if (!J.length) throw new Error("CSV 裡沒有讀到交易紀錄"); return bkPreview({ tmg_journal: J }, `CSV 交易紀錄（${f.name}）`); }
+        const o = JSON.parse(txt); const data = o.data || o; if (!data.tmg_journal && !data.tmg_hold) throw new Error("這個檔案不是穩金組合的備份");
+        return bkPreview(data, `完整備份檔（${f.name}）`);
       }
-      const txt = await f.text();
-      if (/\.csv$/i.test(f.name) || f.type.includes("csv")) { const J = parseCsv(txt); if (!J.length) throw new Error("CSV 裡沒有讀到交易紀錄"); return bkPreview({ tmg_journal: J }, `CSV 交易紀錄（${f.name}）`); }
-      const o = JSON.parse(txt); const data = o.data || o; if (!data.tmg_journal && !data.tmg_hold) throw new Error("這個檔案不是穩金組合的備份");
-      return bkPreview(data, `完整備份檔（${f.name}）`);
+      await loadJs(QR_READ); const bad = [];
+      for (const f of imgs) {
+        const t = await readQr(f); if (!t) { bad.push(f.name); continue; }
+        if (t.startsWith("STABLEGOLD1:")) return useZ(t.slice(12), "截圖（舊版單張）");
+        const m = t.match(/^SG2:([^:]+):(\d+)\/(\d+):(.*)$/s); if (!m) { bad.push(f.name); continue; }
+        const [, id, i, n, z] = m; (got[id] = got[id] || { n: +n, p: {} }).p[+i] = z;
+      }
+      const ids = Object.keys(got); if (!ids.length) throw new Error("截圖裡找不到穩金組合的 QR code。請確認 QR code 完整、沒有被裁掉，或改用檔案。");
+      const id = ids.sort((a, b) => Object.keys(got[b].p).length / got[b].n - Object.keys(got[a].p).length / got[a].n)[0]; const G = got[id];
+      const have = Object.keys(G.p).map(Number).sort((a, b) => a - b); const miss = []; for (let i = 1; i <= G.n; i++) if (!G.p[i]) miss.push(i);
+      if (miss.length) { box.innerHTML = `<div class="banner warn small" style="margin-top:8px">已經讀到第 ${have.join("、")} 張（共 ${G.n} 張，代號 ${esc(id)}），還缺第 <b>${miss.join("、")}</b> 張。請再按一次「選擇」，把缺的截圖選進來（已讀到的會記住）。${bad.length ? `<br>讀不到 QR code 的圖片：${bad.map(esc).join("、")}` : ""}</div>`; e.target.value = ""; return; }
+      const z = Array.from({ length: G.n }, (_, i) => G.p[i + 1]).join(""); delete got[id]; e.target.value = "";
+      return useZ(z, `截圖（${G.n} 張 QR code 拼回完整備份）`);
     } catch (err) { box.innerHTML = `<div class="banner warn small" style="margin-top:8px">${esc(err.message || "讀不到")}</div>`; }
   });
 }
