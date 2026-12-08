@@ -42,7 +42,7 @@ $("#logout").addEventListener("click", e => { e.preventDefault(); LS.set("ok", n
 async function start() {
   $("#gate").hidden = true; $("#app").hidden = false;
   try {
-    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=5").then(r => r.json())]);
+    const [a, b] = await Promise.all([fetch("data/live.json?" + Date.now()).then(r => r.json()), fetch("data/static.json?v=6").then(r => r.json())]);
     try { OBS = await fetch("data/obs.json?" + Date.now()).then(r => r.json()); } catch (e) { OBS = null; }
     LIVE = a; STAT = b; B = LIVE.combos.find(c => c.key === "J"); TMG = LIVE.combos.find(c => c.key === "B");
   } catch (e) {
@@ -55,11 +55,11 @@ async function start() {
 }
 function route() {
   const p = (location.hash || "#home").slice(1);
-  const pages = ["home", "tmg", "cap", "real", "hist", "wd", "obs", "use", "help"];
+  const pages = ["home", "tmg", "plan", "lab", "cap", "real", "hist", "wd", "obs", "use", "help"];
   const cur = pages.includes(p) ? p : "home";
   pages.forEach(x => { $("#p-" + x).hidden = x !== cur; });
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.p === cur));
-  ({ home: renderHome, tmg: renderTmg, cap: renderCap, real: renderReal, hist: renderHist, wd: renderWd, obs: renderObs, use: renderUse, help: renderHelp })[cur]();
+  ({ home: renderHome, tmg: renderTmg, plan: renderPlan, lab: renderLab, cap: renderCap, real: renderReal, hist: renderHist, wd: renderWd, obs: renderObs, use: renderUse, help: renderHelp })[cur]();
   window.scrollTo(0, 0);
 }
 
@@ -440,6 +440,149 @@ function bindPlan(rerender) {
   document.querySelectorAll("[data-reb]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.reb] = 1; LS.set("ack", a); rerender(); }));
 }
 
+/* ---------------- 計劃書：五個版本 ---------------- */
+const PLANS = {
+  P2: { star: true, title: "穩金台強・晚領・租屋・早衛星", one: "核心放穩金台強，前 5 年靠預備金和打工不領；第 4 年起用「賺來的錢」放一點台美金三腳衛星；不背房貸。", who: "想讓錢長最大、又不想背房貸的人。五個版本裡最平衡。",
+    stages: [
+      ["第 1–3 年", 1, 3, "打底", ["500 萬全部放<b>穩金台強</b>（00631L 回撤出場 45／黃金 35／QQQ 15／0050 5），一毛都不領。", "生活費每月約 2.5 萬，從 100 萬預備金拿，大約撐 3 年多。", "每天照控制台「今天要做什麼」：00631L 訊號出來才動，月初檢查比例。", "每筆買賣記進交易紀錄；每個月備份一次。"]],
+      ["第 4–5 年", 4, 5, "打工＋開始衛星", ["找兼職或接案，每月約 2.5 萬付生活費；預備金剩下的至少留 6 個月生活費當緊急金。", "<b>第 4 年 1 月開始衛星</b>：保本線＝500 萬 ×（1.02 的年數次方）；衛星＝（總資產 − 保本線）× 2，上限總資產 30%，全部放台美金三腳。", "每年 1 月用下面的「衛星計算機」重算一次，多的移進衛星、少的移回穩金台強。"]],
+      ["第 6 年起", 6, 99, "開始領", ["每年 1 月照「去年賺多少」規則領：年初資產 × 5%（去年賺 ≥20% 領 6.25%、小虧領 3.75%、虧超過 15% 領 2.5%、資產低於 400 萬停領）。", "第一次領的時候先把預備金補到 12 個月生活費。", "怎麼賣、錢幾天到、怎麼轉帳，看「提領」頁的「一月怎麼領：一步一步」。", "衛星照樣每年 1 月重算；開始領之後衛星上限降到 25%。"]],
+      ["想買房時", 0, 0, "用賺的錢買", ["等組合 ≥ 1,500 萬再考慮；頭期最多用組合的 15%，房貸月付不超過每月提領的一半。", "房子登記在自己名下。"]]] },
+  P1: { star: true, title: "穩金台強・晚領・買房・利潤衛星", one: "照你自己的想法：前 5 年靠預備金和打工；第 6 年開始領錢，組合夠大就用賺的錢付頭期買房、用提領繳房貸；第 8 年起用利潤放衛星（台美金三腳＋一點 RB-4）。", who: "想要有自己的房子當安穩感，又想保留成長空間的人。",
+    stages: [
+      ["第 1–3 年", 1, 3, "打底", ["500 萬全部放<b>穩金台強</b>，不領。", "生活費每月約 2.5 萬，從 100 萬預備金拿。", "照控制台操作、每筆記帳、每月備份。"]],
+      ["第 4–5 年", 4, 5, "打工過渡", ["兼職或接案每月約 2.5 萬付生活費；預備金留至少 6 個月生活費。", "還是不從組合領錢。"]],
+      ["第 6 年 1 月", 6, 7, "開始領＋有條件買房", ["照「去年賺多少」規則開始領（同 P2）；先把預備金補到 12 個月。", "<b>買房只在組合 ≥ 900 萬時</b>：從組合拿 200 萬付頭期，房價約 800 萬、貸款 600 萬、30 年，每月約 2.3 萬，用每月提領的錢繳。不到 900 萬就延後，每年 1 月再看。", "房子登記在自己名下。"]],
+      ["第 8 年起", 8, 99, "利潤衛星", ["每年 1 月：保本線＝500 萬 ×（1.02 的年數次方）；衛星＝（總資產 − 保本線）× 2，上限總資產 25%。", "衛星裡 <b>80% 台美金三腳、20% RB-4</b>（RB-4 要接受交易所和機器人的風險；不想碰就全部台美金三腳）。", "總資產跌回保本線附近，衛星會自動縮到 0，錢回到穩金台強，本金受保護。"]]] },
+  P3: { star: false, title: "金盾最穩・晚領・不冒險", one: "核心改成金盾組合（黃金 50／00631L 回撤出場 30／現金 20），時間表跟 P2 一樣，但不放衛星。", who: "最怕看到大跌、寧可少賺的人。",
+    stages: [["第 1–3 年", 1, 3, "打底", ["500 萬放金盾組合，不領；生活費用預備金。"]], ["第 4–5 年", 4, 5, "打工過渡", ["兼職付生活費，不領。"]], ["第 6 年起", 6, 99, "開始領", ["照「去年賺多少」規則領；不放衛星。"]]] },
+  P4: { star: false, title: "穩金・第 3 年就開始領・不打工", one: "核心放穩金組合；第 1–2 年用預備金，第 3 年起就照規則領，不打工、不放衛星。", who: "沒辦法打工、需要早一點有固定收入的人。",
+    stages: [["第 1–2 年", 1, 2, "打底", ["500 萬放穩金組合，不領；生活費用預備金。"]], ["第 3 年起", 3, 99, "開始領", ["照「去年賺多少」規則領，金額會比 P1、P2 少，碰到壞年停領的機會也比較高。"]]] },
+  P5: { star: false, title: "台美金三腳為主・RB-4 衛星・積極", one: "核心放台美金三腳；第 4 年起用利潤放 RB-4 衛星（上限總資產 20%）；第 6 年開始領。", who: "相信美股會繼續強、能接受大起大落和幣圈風險的人。",
+    stages: [["第 1–3 年", 1, 3, "打底", ["500 萬放台美金三腳，不領。"]], ["第 4–5 年", 4, 5, "打工＋RB-4 衛星", ["衛星＝（總資產 − 保本線）× 2，上限 20%，放 RB-4（需要機器人和交易所帳戶）。"]], ["第 6 年起", 6, 99, "開始領", ["照規則領；要特別注意 TQQQ 和幣圈同時大跌的年份。"]]] },
+};
+function planYear() { const st = LS.get("planstart", "2026-12-01"); const d = daysBetween(st, today()); return { st, y: d < 0 ? 0 : Math.floor(d / 365.25) + 1 }; }
+function satCalc(tot, y, cap = 5_000_000, lim = .3) { const floor = cap * Math.pow(1.02, Math.max(0, y - 1)); const sat = Math.max(0, Math.min(2 * (tot - floor), lim * tot)); return { floor, sat, core: tot - sat }; }
+function renderPlan() {
+  const el = $("#p-plan"); const PD = STAT.plans || {}; const mine = LS.get("myplan", null); const sel = LS.get("planview", mine || "P2"); const P = PLANS[sel]; const D = PD[sel] || {}; const { st, y } = planYear();
+  const card = k => { const p = PLANS[k], d = (PD[k] || {}).b || {}; return `<button type="button" class="card" data-pv="${k}" style="text-align:left;cursor:pointer;color:var(--fg);background:${k === sel ? "var(--chip)" : "var(--card)"};border:${k === sel ? "2px solid var(--gold)" : "1px solid var(--line)"}">
+      <div style="font-weight:700">${p.star ? "⭐ " : ""}${esc(k)}　${esc(p.title)}</div><div class="small muted" style="margin-top:4px">${esc(p.who)}</div>
+      <div class="small" style="margin-top:6px">第 6–10 年每月約 <b>${d.inc6_10_med ? wan(d.inc6_10_med) : "—"}</b>・第 10 年組合 <b>${d.port10_med ? wan(d.port10_med) : "—"}</b>${mine === k ? '　<span class="chip long">我選的</span>' : ""}</div></button>`; };
+  const row = (lab, k, fm) => `<tr><td>${lab}</td><td class="r num">${D.b ? fm(D.b[k]) : "—"}</td><td class="r num">${D.s ? fm(D.s[k]) : "—"}</td></tr>`;
+  const pc = v => pct(v, 0), wn = v => wan(v);
+  let h = `<h2>計劃書：五個版本</h2>
+    <div class="card small"><b>共同假設</b>（每個版本都一樣，方便比較）：投資 500 萬、另外 100 萬預備金（放活存）、生活費每月約 2.5 萬且每年漲 2%；有打工的版本第 4–5 年打工每月約 2.5 萬；提領都照「去年賺多少」規則（5%，好年多、壞年少、低於 400 萬停領）。打 ⭐ 的是我最推薦的兩個。</div>
+    <div class="grid g2" style="margin-top:12px">${Object.keys(PLANS).sort((a, b) => (PLANS[b].star - PLANS[a].star) || a.localeCompare(b)).map(card).join("")}</div>
+    <div class="card" style="margin-top:12px;border:2px solid var(--gold)"><div class="row"><h3 style="margin:0">${P.star ? "⭐ " : ""}${esc(sel)}　${esc(P.title)}</h3><span class="sp"></span><button type="button" class="btn sm ${mine === sel ? "ghost" : ""}" id="pick-plan">${mine === sel ? "✓ 我選的計劃" : "我選這個"}</button></div>
+      <div style="margin-top:6px">${esc(P.one)}</div>
+      <div class="tw"><table class="tbl small" style="margin-top:10px"><tr><th>模擬結果（2000 個平行宇宙，含 2000 年網路泡沫）</th><th class="r">未來像過去（洗牌）</th><th class="r">未來變差（降速洗牌）</th></tr>
+        ${row("第 10 年組合（中位數）", "port10_med", wn)}${row("第 10 年組合（最差 10%）", "port10_p10", wn)}${row("第 10 年總資產，含預備金和房子淨值", "net10_med", wn)}
+        ${row("第 6–10 年平均每月領（中位數）", "inc6_10_med", wn)}${row("第 6–10 年平均每月領（最差 10%）", "inc6_10_p10", wn)}${row("第 11–20 年平均每月領（中位數）", "inc11_20_med", wn)}
+        ${row("第 20 年組合（中位數）", "port20_med", wn)}${row("第 10 年組合低於 500 萬的機率", "below_cap10", pc)}${row("曾經停領過的機率", "stop_any", pc)}${row("預備金用完、要多賣股票的機率", "short_any", pc)}
+        ${sel === "P1" ? row("第 6 年買得起房的機率（組合 ≥ 900 萬）", "bought", pc) : ""}</table></div>
+      <div class="muted small">「未來變差」＝台股、美股、黃金、債券的長期漲幅都只剩過去的一半，每條路徑重算 00631L 和 TQQQ 的訊號。在那種世界裡，每個版本都會吃緊：光靠 500 萬又要付逐年上漲的生活費，20 年後有相當比例會用完。所以<b>能多打工幾年、或生活費壓低一點，比換任何組合都有用</b>。</div>
+      <h3 style="margin-top:14px">一步一步做（你的第 1 年從 <input type="month" id="plan-st" value="${esc(st.slice(0, 7))}" style="font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"> 開始算，現在是第 <b>${y || "0（還沒開始）"}</b> 年）</h3>
+      ${P.stages.map(([lab, a, b, name, items]) => { const now = y >= a && y <= b && a > 0; const yr0 = +st.slice(0, 4); const cal = a ? `（${yr0 + a - 1}${b < 99 ? (b > a ? "–" + (yr0 + b - 1) : "") : " 起"}）` : "";
+        return `<div class="card" style="margin-top:8px;${now ? "border:2px solid var(--pos)" : ""}"><div class="row"><b>${esc(lab)}${cal}：${esc(name)}</b>${now ? '<span class="chip long">你現在在這裡</span>' : ""}</div><ol class="rules small">${items.map(x => `<li>${x}</li>`).join("")}</ol></div>`; }).join("")}
+    </div>`;
+  // 衛星計算機
+  const H = holdings(); const tot0 = H ? Math.round(H.v.total) : 5_000_000; const lim = sel === "P1" ? .25 : sel === "P5" ? .2 : .3;
+  h += `<div class="card" style="margin-top:12px"><h3>衛星計算機（每年 1 月用）</h3>
+    <div class="row" style="gap:8px;align-items:flex-end"><label class="f" style="margin:0">現在總資產<input id="sc-t" type="number" value="${tot0}"></label><label class="f" style="margin:0">第幾年<input id="sc-y" type="number" value="${Math.max(1, y)}" style="width:80px"></label><label class="f" style="margin:0">衛星上限<input id="sc-l" type="number" value="${lim * 100}" style="width:80px"></label></div>
+    <div id="sc-out" class="small" style="margin-top:8px"></div>
+    <div class="muted small">規則：保本線＝500 萬 ×（1.02 的年數次方），代表本金加上通膨；只有「超過保本線的錢」才能拿去冒險，最多放 2 倍、而且不超過總資產的上限。賺越多衛星越大；跌回保本線，衛星自動歸零。</div></div>
+    <div class="card" style="margin-top:12px"><h3>每年 1 月的檢查清單（每個版本都一樣）</h3><ol class="rules small">
+      <li>到「資金」頁對帳，確認總資產跟元大一致。</li><li>到「提領」頁看今年每月可以領多少，照「一月怎麼領」的步驟賣股、轉到生活費帳戶。</li>
+      <li>有衛星的版本：用上面的衛星計算機重算，把差額在穩金台強和衛星之間移動。</li><li>預備金補到 12 個月生活費；不夠就先別擴大衛星。</li>
+      <li>到「資金」頁下載備份檔、截一張備份圖。</li><li>想換版本的話，一年最多換一次，而且只在 1 月換，不要在大跌的時候換。</li></ol></div>`;
+  el.innerHTML = h;
+  el.querySelectorAll("[data-pv]").forEach(b => b.addEventListener("click", () => { LS.set("planview", b.dataset.pv); renderPlan(); }));
+  $("#pick-plan").addEventListener("click", () => { LS.set("myplan", sel); renderPlan(); });
+  $("#plan-st").addEventListener("change", e => { if (e.target.value) LS.set("planstart", e.target.value + "-01"); renderPlan(); });
+  const sc = () => { const t = +$("#sc-t").value, yy = +$("#sc-y").value, l = (+$("#sc-l").value || 30) / 100; const c = satCalc(t, yy, 5_000_000, l);
+    const rb = sel === "P1" ? .2 : sel === "P5" ? 1 : 0;
+    $("#sc-out").innerHTML = `保本線 <b>${wan(c.floor)}</b>；可以冒險的錢 ${wan(Math.max(0, t - c.floor))} → 衛星 <b>${wan(c.sat)}</b>${c.sat ? `（台美金三腳 ${wan(c.sat * (1 - rb))}${rb ? `、RB-4 ${wan(c.sat * rb)}` : ""}）` : "（還沒超過保本線，全部放核心）"}；核心 <b>${wan(c.core)}</b>。`; };
+  ["sc-t", "sc-y", "sc-l"].forEach(i => $("#" + i).addEventListener("input", sc)); sc();
+}
+
+/* ---------------- 實驗室：拉滑桿自己配 ---------------- */
+const LABK = ["tw", "gold", "qqq", "t50", "tqqq", "qldx", "tlt", "cash", "l631", "rb4"];
+const LABP = { "穩金台強": { tw: 45, gold: 35, qqq: 15, t50: 5 }, "穩金組合": { tw: 37, gold: 37, qqq: 21, t50: 5 }, "金盾": { gold: 50, tw: 30, cash: 20 }, "金橋": { gold: 50, tw: 35, tlt: 15 }, "台美金三腳": { tw: 35, tqqq: 25, gold: 40 }, "穩金雙倍": { tw: 37, gold: 37, qldx: 21, t50: 5 } };
+let LABU = null;
+function labIdx(n, T, U) { if (LABU && LABU.n === n) return LABU.idx; let a = 20261208 >>> 0; const rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const idx = new Int16Array(U * T); for (let u = 0; u < U; u++) { let c = Math.floor(rnd() * n); for (let t = 0; t < T; t++) { if (t && rnd() < 1 / 12) c = Math.floor(rnd() * n); else if (t) c = (c + 1) % n; idx[u * T + t] = c; } } LABU = { n, idx }; return idx; }
+function labCalc(w, cap, slow) {
+  const L = STAT.lab; const n = L.months.length, T = 240, U = 1000; const tot = LABK.reduce((a, k) => a + (w[k] || 0), 0) || 1;
+  const rp = new Float64Array(n);
+  for (const k of LABK) { const x = (w[k] || 0) / 100; if (!x) continue; const r = L.s[k].r; const mu = r.reduce((a, b) => a + b, 0) / n; const adj = slow && k !== "cash" ? .5 * mu : 0; for (let i = 0; i < n; i++) rp[i] += x * (r[i] - adj); }
+  const left = Math.max(0, 1 - tot / 100); if (left > 0) { const r = L.s.cash.r; for (let i = 0; i < n; i++) rp[i] += left * r[i]; }
+  let e = 1, pk = 1, mdd = 0; for (let i = 0; i < n; i++) { e *= 1 + rp[i]; pk = Math.max(pk, e); mdd = Math.max(mdd, 1 - e / pk); } const cagr = Math.pow(e, 12 / n) - 1;
+  const idx = labIdx(n, T, U);
+  const sim = (W, delay) => { let keep = 0, ruin = 0; for (let u = 0; u < U; u++) { let v = cap, dead = false; const o = u * T; for (let t = 0; t < T; t++) { v *= 1 + rp[idx[o + t]]; if (t >= delay) v -= W; if (v <= 1) { dead = true; break; } } if (dead) ruin++; else if (v >= cap) keep++; } return { keep: keep / U, ruin: ruin / U }; };
+  const safe = delay => { let lo = 0, hi = cap * .02; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; const r = sim(m, delay); if (r.keep >= .9 && r.ruin <= .01) lo = m; else hi = m; } return lo; };
+  const nw = yrs => { const M = yrs * 12, a = new Float64Array(U); for (let u = 0; u < U; u++) { let v = 1; const o = u * T; for (let t = 0; t < M; t++) v *= 1 + rp[idx[o + t]]; a[u] = v; } a.sort(); const q = p => a[Math.min(U - 1, Math.floor(p * U))]; const pm = v => (v - 1) * cap / M; return { med: pm(q(.5)), p10: pm(q(.1)), p90: pm(q(.9)), v: q(.5) * cap, loss: a.findIndex(x => x >= 1) / U }; };
+  return { cagr, mdd, s0: safe(0), s1: safe(12), s5: safe(60), n10: nw(10), n20: nw(20), tot };
+}
+function labNotes(w, R) {
+  const g = k => w[k] || 0; const N = [];
+  const lev = (2 * g("tw") * .75 + 2 * g("l631") + 3 * g("tqqq") * .7 + 2 * g("qldx") * .75 + g("qqq") + g("t50") + g("gold") + g("tlt") + g("rb4")) / 100;
+  const tw = (2 * (g("tw") + g("l631")) + g("t50")) / 100;
+  if (R.tot !== 100) N.push(["warn", `加起來是 ${R.tot}%。${R.tot < 100 ? `沒分配的 ${100 - R.tot}% 當成台幣現金計算。` : "超過 100%，等於借錢投資，數字只供參考。"}`]);
+  if (g("tqqq") > 15) N.push(["bad", `TQQQ 趨勢 ${g("tqqq")}%：五關驗證裡，TQQQ 越多，「未來變差」時賠錢機率上升越快（15% 時約 18%，25% 時約 20–34%）。照過去會多賺，但最怕美股長期盤整。`]);
+  else if (g("tqqq") > 0) N.push(["warn", `TQQQ 趨勢 ${g("tqqq")}%：小比例可以提高報酬，但它是 3 倍槓桿，看「未來變差」那欄才準。`]);
+  if (g("gold") < 25) N.push(["warn", `黃金只有 ${g("gold")}%：股災時沒什麼東西撐，2008、2022 那種年份會跌比較深。穩金系列都放 35% 以上。`]);
+  if (g("gold") > 60) N.push(["warn", `黃金 ${g("gold")}%：很穩，但黃金曾經 2011–2015 年跌掉約 4 成、橫盤好幾年，報酬會被拉低。`]);
+  if (tw > .95) N.push(["warn", `台股曝險約 ${pct(tw, 0)}（00631L 算 2 倍）：等於大部分押在台灣一個市場，台股若長期不好會受傷較多。`]);
+  if (g("l631") > 0) N.push(["bad", `00631L 長抱 ${g("l631")}%：不出場的 2 倍槓桿，2008 年那種崩跌會跌掉 8–9 成，建議改用「00631L 回撤出場」。`]);
+  if (g("qldx") > 0) N.push(["info", `QLD 回撤出場 ${g("qldx")}%：跟 00631L 用同一條出場規則，回撤比較小；但多一條訊號要看（控制台目前沒有它的每日訊號）。`]);
+  if (g("tlt") > 25) N.push(["warn", `長債 ${g("tlt")}%：債券不是永遠安全，2022 年升息時 TLT 換算台幣跌了約 4 成，跟股票一起跌。`]);
+  if (g("cash") > 25) N.push(["info", `現金 ${g("cash")}%：很穩，但現金只有約 1% 利息，報酬會被拉低。`]);
+  if (g("rb4") > 0) N.push([g("rb4") > 10 ? "bad" : "warn", `RB-4 ${g("rb4")}%：回測數字很好，但幣的資料只有 2017 年以後，交易所被駭、倒閉、機器人出錯的風險都沒算進去；建議不超過 10%，而且只用賺來的錢。`]);
+  if (R.mdd > .35) N.push(["bad", `照過去 20 年，最大回撤 ${pct(R.mdd, 0)}：帳面上曾經少掉三分之一以上，要確定自己撐得住不賣。`]);
+  if (lev > 1.4) N.push(["warn", `平均槓桿約 ${fmt(lev, 2)} 倍：報酬和波動都會放大。`]);
+  if (!N.length || (N.length === 1 && R.tot === 100 && N[0][0] === "info")) N.push(["ok", "這個配置沒有明顯的弱點。記得切到「未來變差」看看底線。"]);
+  return N;
+}
+function renderLab() {
+  const el = $("#p-lab"); if (!STAT.lab) { el.innerHTML = `<div class="banner warn">實驗室資料還沒產生。</div>`; return; }
+  const st = Object.assign({ w: { ...LABP["穩金台強"] }, cap: 5_000_000, slow: false }, LS.get("lab", {}));
+  const L = STAT.lab;
+  el.innerHTML = `<h2>實驗室：自己拉比例，馬上看結果</h2>
+    <div class="card"><div class="row" style="gap:6px">${Object.keys(LABP).map(k => `<button type="button" class="btn sm ghost" data-lp="${esc(k)}">${esc(k)}</button>`).join("")}</div>
+      <div id="lab-sl" style="margin-top:10px">${LABK.map(k => `<div class="row" style="gap:8px;margin:6px 0"><div style="width:150px" class="small">${esc(L.s[k].n)}</div><input type="range" min="0" max="100" step="1" data-lk="${k}" value="${st.w[k] || 0}" style="flex:1;min-width:120px"><b class="num" style="width:44px;text-align:right" id="lv-${k}">${st.w[k] || 0}%</b></div>`).join("")}</div>
+      <div class="row small" style="gap:8px;margin-top:6px"><span>合計 <b class="num" id="lab-tot"></b></span><button type="button" class="btn sm ghost" id="lab-norm">按比例調成 100%</button>
+        <label>本金 <input type="number" id="lab-cap" value="${st.cap}" style="width:120px;font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></label>
+        <span class="seg"><button type="button" data-ls="0" class="${st.slow ? "" : "on"}">未來像過去</button><button type="button" data-ls="1" class="${st.slow ? "on" : ""}">未來變差</button></span></div></div>
+    <div id="lab-out"></div>`;
+  let tm = null;
+  const run = () => {
+    const w = {}; el.querySelectorAll("[data-lk]").forEach(i => { w[i.dataset.lk] = +i.value; $("#lv-" + i.dataset.lk).textContent = i.value + "%"; });
+    const tot = LABK.reduce((a, k) => a + w[k], 0); $("#lab-tot").textContent = tot + "%"; $("#lab-tot").className = "num " + (tot === 100 ? "pos" : "neg");
+    const cap = +$("#lab-cap").value || 5_000_000; LS.set("lab", { w, cap, slow: st.slow });
+    clearTimeout(tm); $("#lab-out").style.opacity = .5;
+    tm = setTimeout(() => {
+      const R = labCalc(w, cap, st.slow); const N = labNotes(w, R);
+      $("#lab-out").style.opacity = 1;
+      $("#lab-out").innerHTML = `<div class="grid g4" style="margin-top:12px">
+        <div class="card kpi"><div class="l">馬上開始領，最安全每月</div><div class="v num">${wan(R.s0)}</div></div>
+        <div class="card kpi"><div class="l">第 2 年開始領，最安全每月</div><div class="v num">${wan(R.s1)}</div></div>
+        <div class="card kpi"><div class="l">第 6 年開始領，最安全每月</div><div class="v num pos">${wan(R.s5)}</div></div>
+        <div class="card kpi"><div class="l">${st.slow ? "「未來變差」情境的年化／最大回撤" : "過去 20 年年化／最大回撤"}</div><div class="v num">${pct(R.cagr)}／${pct(R.mdd, 0)}</div></div></div>
+        <div class="card" style="margin-top:12px"><h3>都不領的話</h3><div class="tw"><table class="tbl small"><tr><th></th><th class="r">平均每月賺（中位數）</th><th class="r">最差 10%</th><th class="r">最好 10%</th><th class="r">期末資產（中位數）</th><th class="r">賠錢機率</th></tr>
+          <tr><td>第 10 年回頭看</td><td class="r num"><b>${wan(R.n10.med)}</b></td><td class="r num">${wan(R.n10.p10)}</td><td class="r num">${wan(R.n10.p90)}</td><td class="r num">${wan(R.n10.v)}</td><td class="r num">${pct(R.n10.loss, 1)}</td></tr>
+          <tr><td>第 20 年回頭看</td><td class="r num"><b>${wan(R.n20.med)}</b></td><td class="r num">${wan(R.n20.p10)}</td><td class="r num">${wan(R.n20.p90)}</td><td class="r num">${wan(R.n20.v)}</td><td class="r num">${pct(R.n20.loss, 1)}</td></tr></table></div></div>
+        <div class="card" style="margin-top:12px"><h3>這個配置要注意什麼</h3>${N.map(([c, t]) => `<div class="banner ${c} small" style="margin:6px 0">${t}</div>`).join("")}</div>
+        <div class="muted small" style="margin-top:8px">怎麼算的：把每個部位 2006–2026 每個月的真實報酬（訊號照規則跑過）按你的比例加起來、每月調回比例，再洗牌成 1,000 個 20 年的平行宇宙。「最安全」＝照這個金額每月領 20 年，至少 90% 的宇宙還保本、領光的不超過 1%。「未來變差」＝每個部位的平均月報酬減一半（快速估計；正式的五關驗證會重算訊號，數字會更嚴）。這是快速試算，跟計劃書、五關驗證的數字會有一點差。</div>`;
+    }, 120);
+  };
+  el.querySelectorAll("[data-lk]").forEach(i => i.addEventListener("input", run));
+  $("#lab-cap").addEventListener("input", run);
+  el.querySelectorAll("[data-lp]").forEach(b => b.addEventListener("click", () => { const p = LABP[b.dataset.lp]; el.querySelectorAll("[data-lk]").forEach(i => i.value = p[i.dataset.lk] || 0); run(); }));
+  $("#lab-norm").addEventListener("click", () => { const ins = [...el.querySelectorAll("[data-lk]")]; const t = ins.reduce((a, i) => a + +i.value, 0); if (!t) return; let acc = 0; ins.forEach((i, j) => { const v = j === ins.length - 1 ? 0 : Math.round(+i.value * 100 / t); i.value = v; acc += v; }); const lastNZ = ins.filter(i => +i.value > 0).pop() || ins[0]; lastNZ.value = +lastNZ.value + (100 - acc); run(); });
+  el.querySelectorAll("[data-ls]").forEach(b => b.addEventListener("click", () => { st.slow = b.dataset.ls === "1"; LS.set("lab", { ...LS.get("lab", {}), slow: st.slow }); renderLab(); }));
+  run();
+}
+
 /* ---------------- 換手機：備份與還原（檔案／截圖 QR code） ---------------- */
 const BK_SKIP = ["tmg_ok"];                         // 密碼不備份
 function bkAll() { const o = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("tmg_") && !BK_SKIP.includes(k)) o[k] = JSON.parse(localStorage.getItem(k)); } } catch (e) {} return o; }
@@ -809,6 +952,8 @@ function renderHome() {
   void bandHit;
   if (mo === 1) h += `<div class="banner info">💰 <b>一月是領錢月</b>：到「提領」頁看今年可以領多少、從哪一腳拿。</div>`;
   h += planCard(sls, C, H, sig, "home");
+  { const mp = LS.get("myplan", null); if (mp && PLANS[mp]) { const { y } = planYear(); const stg = PLANS[mp].stages.find(x => y >= x[1] && y <= x[2] && x[1] > 0);
+    h += `<div class="banner info small" style="margin-top:12px">📘 你的計劃：<b>${PLANS[mp].star ? "⭐ " : ""}${esc(mp)} ${esc(PLANS[mp].title)}</b>，現在是第 ${y || 0} 年${stg ? `：<b>${esc(stg[3])}</b>` : "（還沒開始）"}。到「<a href="#plan">計劃書</a>」看這個階段要做什麼。</div>`; } }
 
   // 最新價格
   const PX = [["00631L", "00631L", "元"], ["GLDM", "GLDM 黃金", "美元"], ["QQQ", "QQQ", "美元"], ["0050", "0050", "元"]];
