@@ -47,6 +47,7 @@ PART = {
     "T50h": {"name": "0050 長抱", "kind": "hold", "asset": "0050", "trade": "0050", "ccy": "TWD", "cost": 0.003, "band": 0.15, "acct": "元大證券（台股）"},
     "GOLD": {"name": "黃金 長抱", "kind": "hold", "asset": "GLD", "trade": "GLDM", "ccy": "USD", "cost": 0.003, "band": 0.15, "acct": "元大複委託"},
 }
+NO_TRADE = {"2330": {"2026-10-23"}}   # 證交所官方也沒有這天的成交紀錄（不是漏抓），不要再提醒補資料
 MAIN = "K"   # 主角：控制台總覽、通知都跟它走；以後換主角只改這一行（前端 app.js 的 MAIN 也要改）
 COMBOS = [
     ("K", "積電穩金進取", "00631L 回撤出場 25／黃金 40／台積電長抱 30／QQQ 長抱 5", {"TW50h": .25, "GOLD": .40, "TSMCh": .30, "QQQh": .05}),
@@ -593,6 +594,28 @@ def telegram(msgs):
         print("Telegram 發送失敗：", e, file=sys.stderr)
 
 
+def year_returns(b):
+    """主角每年報酬：2006 起的回測月線（static.json 的 jk）接上每天的紙上模擬，所以去年、今年都有完整的一年"""
+    try:
+        st = json.load(open(os.path.join(os.path.dirname(OUT), "static.json")))
+        p = next(x for x in st["pools"] if x["key"] == "jk")
+        pts = [(m, v) for m, v in zip(st["months"], p["eq"]) if v is not None]
+    except Exception:
+        pts = []
+    eq = b.get("eq") or []
+    if pts and eq:
+        m_last, v_last = pts[-1]
+        base = next((v for d, v in eq if d[:7] >= m_last), None)   # 紙上模擬在回測最後那個月的值，用來接起來
+        if base:
+            cur = {}
+            for d, v in eq:
+                if d[:7] > m_last: cur[d[:7]] = v_last * v / base
+            pts += sorted(cur.items())
+    ye = {}
+    for m, v in pts: ye[int(m[:4])] = v
+    ys = sorted(ye); return {y: ye[y] / ye[ys[i - 1]] - 1 for i, y in enumerate(ys) if i}
+
+
 def alerts(out):
     b = next((c for c in out["combos"] if c.get("key") == MAIN and not c.get("error")), None)
     msgs = []
@@ -630,8 +653,29 @@ def alerts(out):
         msgs.append((f"stale:{today}", "⚠ 這些價格沒抓到或太舊：" + "、".join(bad) + "。請到元大 App 看收盤價，填到控制台「主角」頁重算。"))
     if today.weekday() < 5 and today.day <= 3:
         msgs.append((f"rebal:{today:%Y-%m}", f"📅 月初：到控制台總覽看{b['name']}的部位有沒有偏離門檻（00631L 8%、其他 15%），有才調。"))
+    # 好年／壞年（看實績提領）：用主角照規則的紙上模擬報酬判斷
+    yr = year_returns(b)
+    def ytype(g):
+        if g >= .20: return "好年", .0625
+        if g >= 0: return "普通年", .05
+        if g >= -.15: return "壞年", .0375
+        return "很差的年", .025
+    rule = "（規則：去年賺 ≥ 20% 好年領年初資產 6.25%；0～20% 普通年 5%；虧 0～15% 壞年 3.75%；虧超過 15% 很差的年 2.5%；年初資產低於本金 80% 就停領）"
+    full = lambda y: y in yr
+    if today.weekday() < 5 and today.day <= 3:
         if today.month == 1:
-            msgs.append((f"jan:{today:%Y}", "💰 一月是領錢月：到控制台「提領」頁看今年可以領多少、從哪一個部位拿。"))
+            ly = today.year - 1
+            if ly in yr and full(ly):
+                t, r = ytype(yr[ly])
+                msgs.append((f"jan:{today:%Y}", f"💰 一月是領錢月：{ly} 年{b['name']}（照規則的回測＋紙上模擬）報酬 {yr[ly] * 100:+.1f}% → {today.year} 年是【{t}】，今年領「今年初資產」的 {r * 100:.2f}%（年初 1,000 萬 → 每月約 {1e7 * r / 12:,.0f} 元）。{rule} 用你自己帳戶的報酬算：控制台「提領」頁。"))
+            else:
+                msgs.append((f"jan:{today:%Y}", "💰 一月是領錢月：到控制台「提領」頁看今年可以領多少、從哪一個部位拿（紙上模擬還沒有完整的去年報酬，請用自己的帳戶算）。"))
+        if today.month == 12 and today.year in yr:
+            t, r = ytype(yr[today.year])
+            msgs.append((f"dec:{today:%Y}", f"📊 年底預告：{today.year} 年到目前{b['name']}（照規則的回測＋紙上模擬）{yr[today.year] * 100:+.1f}%。如果年底還是這樣，{today.year + 1} 年 1 月會是【{t}】（領年初資產的 {r * 100:.2f}%）。"))
+    if today.month >= 9 and today.year in yr and full(today.year):
+        t, r = ytype(yr[today.year])
+        msgs.append((f"ytd:{today.year}:{t}", f"📈 今年到目前{b['name']}（照規則的回測＋紙上模擬）{yr[today.year] * 100:+.1f}%，落在【{t}】的範圍。如果年底還是這樣，明年 1 月領年初資產的 {r * 100:.2f}%。{rule}"))
     return msgs
 
 
@@ -680,7 +724,7 @@ def data_check(cache, status, k, window=260):
     U = sorted(U)
     lo = U[-window] if len(U) >= window else (U[0] if U else "9999")
     first = own["d"][0] if own["d"] else "9999"
-    miss = [d for d in U if d >= lo and d >= first and d not in ds]
+    miss = [d for d in U if d >= lo and d >= first and d not in ds and d not in NO_TRADE.get(sym, ())]
     peer_last = U[-1] if U else None
     maybe = []
     if mkt in ("TW", "US") and U:
