@@ -2020,8 +2020,8 @@ function renderHelp() {
 
 /* ---------------- 累積獲利比較（20 年回測 ＋ 之後每天收盤自動接上） ---------------- */
 function pool(k) { return (STAT.pools || []).find(p => p.key === k); }
-const CMP = [["jk", "積電穩金進取", "--gold"], ["jg", "穩金組合", "--fg"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_631", "00631L 長抱", "--warn-fg"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"]];
-const BENCH = { ref_631: "00631L", ref_0050: "0050", ref_0056: "0056" };
+const CMP = [["jk", "積電穩金進取", "--gold"], ["jg", "穩金組合", "--fg"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_631", "00631L 長抱", "--warn-fg"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"], ["ref_qqq", "那斯達克 100", "--c1"], ["ref_spx", "標普 500", "--c2"], ["ref_tqqq", "TQQQ 長抱", "--c3"], ["ref_khh", "高雄房地產（5 倍）", "--c4"]];
+const BENCH = { ref_631: "00631L", ref_0050: "0050", ref_0056: "0056", ref_qqq: "QQQ", ref_tqqq: "TQQQ" };
 function liveDaily(k) {                     // 回測結束之後的每日價值（同一個組合的紙上模擬，或還原價）
   if (k === "jk") return B && !B.error && B.key === MAIN_KEY ? B.eq : null;
   if (k === "jg") return OLD && !OLD.error ? OLD.eq : null;
@@ -2046,10 +2046,10 @@ function cmpSeries(k) {
   for (let i = 1; i < pts.length; i++) { acc += pts[i].y / pts[i - 1].y - 1; simple.push({ x: pts[i].x, y: acc }); }
   return { p, pts, simple, last, ext };
 }
-function cmpOpt() { return Object.assign({ log: true, comp: true }, LS.get("cmp", {})); }
+function cmpOpt() { return Object.assign({ log: true, comp: true, sel: ["jk", "jg", "nc_B", "ref_0050", "ref_qqq", "ref_spx", "ref_khh"] }, LS.get("cmp2", {})); }
 function compareCard(id) {
   const o = cmpOpt(); const yrs = (STAT.pools.find(p => p.key === MAIN_POOL) || STAT.pools.find(p => p.key === "jg") || { years: [] }).years.slice(-3).map(y => y[0]);
-  const rows = CMP.map(([k, n]) => { const r = cmpSeries(k); if (!r) return ""; const s = r.p.stats.full;
+  const rows = CMP.filter(([k]) => o.sel.includes(k)).map(([k, n]) => { const r = cmpSeries(k); if (!r) return ""; const s = r.p.stats.full;
     const v = (o.comp ? r.pts : r.simple).at(-1).y;
     const ys = yrs.map(Y => { const y = r.p.years.find(q => q[0] === Y); return y ? `<span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>` : "—"; }).join("<br>");
     return `<tr${k === MAIN_POOL ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : '<br><span class="neg small">沒接上</span>'}</td><td class="r num">${pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
@@ -2057,19 +2057,26 @@ function compareCard(id) {
   return `<div class="card" style="margin-top:12px" id="cmp-${id}"><h3 style="margin:0">累積獲利比較（每 1 元）</h3>
     <div class="muted small">2006 年起回測，${esc(STAT.end)} 之後每天收盤自動接上（最新 ${esc((cmpSeries(MAIN_POOL) || cmpSeries("jg") || {}).last || "")}）</div>
     <div class="row small" style="margin:8px 0;gap:8px">${seg("comp", "複利（賺的再投入）", "不複利（賺的拿出來）")}${seg("log", "對數尺度", "一般尺度")}</div>
+    <div class="row small" style="gap:6px;margin-bottom:6px;flex-wrap:wrap">${CMP.filter(([k]) => pool(k)).map(([k, n, c]) => `<label class="chk" style="border-left:4px solid var(${c});padding-left:6px"><input type="checkbox" data-csel="${k}" ${o.sel.includes(k) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>
     <div class="chart" style="height:320px"><canvas id="c-cmp-${id}"></canvas></div>
     <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>組合</th><th class="r">年化</th><th class="r">最大回撤</th><th class="r">夏普</th><th class="r">${o.comp ? "累積倍數" : "累積賺（元）"}</th><th class="r">${yrs.join("<br>")}</th></tr>${rows}</table></div>
     <details><summary>這兩個切換是什麼意思</summary><ul class="rules small">
       <li><b>複利</b>：賺的錢留在裡面繼續投資，1 元會滾成「累積倍數」。真實投資（不領錢）就是這樣。</li>
       <li><b>不複利</b>：每個月都只用最初的 1 元投資，賺的錢拿出來放旁邊不再投入；線上的數字＝1 ＋ 每月報酬加總。比較像「每月把賺的領出來」，看得出每段時間各賺了多少，不會被最近幾年的大數字蓋過去。</li>
       <li><b>對數尺度</b>只是畫法：縱軸上同樣的高度代表同樣的百分比（1→2 倍和 10→20 倍一樣高），早期的漲跌看得清楚。<b>一般尺度</b>就是照金額畫，最近幾年會看起來特別陡。</li>
-      <li>年化、最大回撤、夏普都是複利算的，不受切換影響。00631L 長抱 2014 年上市前是用 2 倍 0050 扣成本模擬的，2008 年那段回撤 91% 就是槓桿長抱的風險；0056 從 2007 年底上市才開始畫。積電穩金進取用五關的正式引擎算；穩金組合的回測用簡化算法，同一套算法算台美金三腳會少約 1 個百分點。</li></ul></details></div>`;
+      <li>年化、最大回撤、夏普都是複利算的，不受切換影響。00631L 長抱 2014 年上市前是用 2 倍 0050 扣成本模擬的，2008 年那段回撤 91% 就是槓桿長抱的風險；0056 從 2007 年底上市才開始畫。積電穩金進取、穩金組合都用五關的正式引擎算；台美金三腳用比較簡化的算法，大約多算 1 個百分點。</li>
+      <li><b>那斯達克 100、標普 500、TQQQ</b>：都是買了一直抱著、換成台幣算（含配息、扣費用）。TQQQ 2010 年上市前是用 3 倍那斯達克扣成本模擬的，2008 年那段幾乎歸零（最大跌 95%），這就是 3 倍槓桿長抱的風險。</li>
+      <li><b>高雄房地產（5 倍）</b>：自備 2 成、向銀行貸 8 成，所以房價漲跌對你的自備款是 5 倍。每 1 元自備款：房子值 5、貸款 4；每年加上自己住<b>省下的房租</b>（房價的 2%），扣掉<b>房貸利息</b>（2006–08 年 2.5%、2009–21 年 1.8%、之後約 2.2%）和<b>房屋稅、地價稅、修繕</b>（房價的 0.5%），一開始先扣買房稅費（所以從 0.9 開始）。房價用高雄平均每坪單價的年度資料連起來，所以<b>線看起來很平滑、回撤和波動都被低估</b>（真實房價也會跌，只是沒有每天的報價）；自己的房子還會折舊，實際報酬可能更低。沒算還本金（等於只繳利息），也沒算急用錢時很難賣、賣房要再付 2–3% 稅費。</li></ul></details></div>`;
 }
 function drawCompare(id) {
   const o = cmpOpt();
-  lineChart("c-cmp-" + id, CMP.map(([k, n, c]) => { const r = cmpSeries(k); return r ? { label: n, data: o.comp ? r.pts : r.simple, color: cssVar(c) } : null; }).filter(Boolean), o.log, o.comp ? "x" : "");
+  document.querySelectorAll(`#cmp-${id} [data-csel]`).forEach(b => b.onchange = () => {
+    const c = cmpOpt(); c.sel = [...document.querySelectorAll(`#cmp-${id} [data-csel]`)].filter(x => x.checked).map(x => x.dataset.csel); LS.set("cmp2", c);
+    const el = document.getElementById("cmp-" + id); el.outerHTML = compareCard(id); drawCompare(id);
+  });
+  lineChart("c-cmp-" + id, CMP.filter(([k]) => o.sel.includes(k)).map(([k, n, c]) => { const r = cmpSeries(k); return r ? { label: n, data: o.comp ? r.pts : r.simple, color: cssVar(c) } : null; }).filter(Boolean), o.log, o.comp ? "x" : "");
   document.querySelectorAll(`#cmp-${id} [data-cmp]`).forEach(b => b.onclick = () => {
-    const c = cmpOpt(); c[b.dataset.cmp] = b.dataset.v === "true"; LS.set("cmp", c);
+    const c = cmpOpt(); c[b.dataset.cmp] = b.dataset.v === "true"; LS.set("cmp2", c);
     const el = document.getElementById("cmp-" + id); el.outerHTML = compareCard(id); drawCompare(id);
   });
 }
