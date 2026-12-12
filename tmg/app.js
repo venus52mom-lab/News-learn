@@ -515,7 +515,7 @@ function planList(sel, mine) {
 function bindPlanList(el, rerender) { el.querySelectorAll("[data-pv]").forEach(b => b.addEventListener("click", () => { LS.set("planview2", b.dataset.pv); rerender(); })); }
 function pkCap() { return +LS.get("pk_cap", 6_000_000) || 6_000_000; }
 // 保守估計（逐年翻牌的誤差範圍；以 600 萬算，其他金額照比例）：[最可能, 一半機會下緣, 上緣]
-const PK_CONS = { nw10: [136000, 74000, 212000], nw20: [320000, 130000, 660000], nw30: [833000, 237000, 2370000], safe: [49000, 29000, 67000], lb10: [122000, null, null], lb20: [240000, 90000, 540000], lb30: [560000, 120000, 1800000], cagr: [.14, .095, .18] };
+const PK_CONS = { nw10: [136000, 74000, 212000], nw20: [320000, 130000, 660000], nw30: [833000, 237000, 2370000], safe: [49000, 29000, 67000], lb10: [122000, null, null], lb20: [240000, 90000, 540000], lb30: [560000, 120000, 1800000], safe84: [63000, 36000, 86000], lb84_10: [131000, 72000, 204000], lb84_20: [252000, 107000, 520000], lb84_30: [572000, 172000, 1682000], cagr: [.14, .095, .18] };
 const PK_WD = {
   perf: { n: "看實績提領（好年多領、壞年少領）", star: true, rule: "每年 1 月：年初資產 × 5% ÷ 12 ＝ 今年每月。去年賺 ≥ 20% → × 1.25；去年小虧（0～−15%）→ × 0.75；虧超過 15% → × 0.5；資產低於本金 80% → 今年停領，用預備金過。", good: "資產長大，領的錢跟著變多；壞年自動少領，本金不容易被掏空。", bad: "每年金額會變，要接受壞年只領 5–7 成。", who: "大部分人（推薦）" },
   fixed: { n: "固定最安全額", rule: "第 6 年起每月固定領「最安全每月」，不管好壞年都一樣。", good: "最簡單、每月金額固定，好規劃生活。", bad: "不會跟著資產長大，30 年後購買力只剩約一半；剛開始領就碰到大空頭時壓力最大。", who: "每月一定要固定金額的人" },
@@ -529,7 +529,7 @@ function renderPlanK(el, mine) {
   const C = (k, i = 0) => PK_CONS[k][i] == null ? "—" : wan(PK_CONS[k][i] * sc);
   const rng = k => PK_CONS[k][1] == null ? "" : `<br><span class="muted small">一半機會 ${C(k, 1)}–${C(k, 2)}</span>`;
   const KH = K ? K.worlds.hist : null, KS = K ? K.worlds.slow : null;
-  const H_ = (W, f) => W ? wan(f(W) * cap) : "—";
+  const H_ = (W, f) => { const v = W ? f(W) : null; return v == null ? "—" : wan(v * cap); };
   const fixedP = W => W.plans.fixed;
   let h = `<h2>計劃書</h2>${planList("PK", mine)}
   <div class="card" style="margin-top:12px;border:2px solid var(--gold)"><div class="row"><h3 style="margin:0">⭐ 積電穩金進取計劃書</h3><span class="sp"></span><button type="button" class="btn sm ${mine === "PK" ? "ghost" : ""}" id="pick-plan">${mine === "PK" ? "✓ 我選的計劃" : "我選這個"}</button></div>
@@ -546,10 +546,15 @@ function renderPlanK(el, mine) {
       <tr><td><b>③ 前 5 年不領、第 6 年開始領</b>，最安全每月</td><td class="r num pos"><b>${C("safe")}</b>${rng("safe")}</td><td class="r num">${H_(KH, W => W.safe)}</td><td class="r num">${H_(KS, W => W.safe)}</td></tr>
       <tr><td>　第 6 年起照最安全額領，<b>第 10 年</b>回頭看平均每月（含已領）</td><td class="r num">${C("lb10")}</td><td class="r num">${H_(KH, W => fixedP(W).y10.lb_med)}</td><td class="r num">${H_(KS, W => fixedP(W).y10.lb_med)}</td></tr>
       <tr><td>　<b>第 20 年</b>回頭看</td><td class="r num">${C("lb20")}${rng("lb20")}</td><td class="r num">${H_(KH, W => fixedP(W).y20.lb_med)}</td><td class="r num">${H_(KS, W => fixedP(W).y20.lb_med)}</td></tr>
-      <tr><td>　<b>第 30 年</b>回頭看</td><td class="r num">${C("lb30")}${rng("lb30")}</td><td class="r num">${H_(KH, W => fixedP(W).y30.lb_med)}</td><td class="r num">${H_(KS, W => fixedP(W).y30.lb_med)}</td></tr></table></div>
+      <tr><td>　<b>第 30 年</b>回頭看</td><td class="r num">${C("lb30")}${rng("lb30")}</td><td class="r num">${H_(KH, W => fixedP(W).y30.lb_med)}</td><td class="r num">${H_(KS, W => fixedP(W).y30.lb_med)}</td></tr>
+      <tr style="border-top:2px solid var(--line)"><td><b>④ 前 7 年不領、第 8 年初才開始領</b>，最安全每月</td><td class="r num pos"><b>${C("safe84")}</b>${rng("safe84")}</td><td class="r num">${H_(KH, W => W.d84 ? W.d84.safe : null)}</td><td class="r num">${H_(KS, W => W.d84 ? W.d84.safe : null)}</td></tr>
+      <tr><td>　第 8 年起照最安全額領，<b>第 10 年</b>回頭看平均每月（含已領）</td><td class="r num">${C("lb84_10")}${rng("lb84_10")}</td><td class="r num">${H_(KH, W => W.d84 ? W.d84.y10.lb_med : null)}</td><td class="r num">${H_(KS, W => W.d84 ? W.d84.y10.lb_med : null)}</td></tr>
+      <tr><td>　<b>第 20 年</b>回頭看</td><td class="r num">${C("lb84_20")}${rng("lb84_20")}</td><td class="r num">${H_(KH, W => W.d84 ? W.d84.y20.lb_med : null)}</td><td class="r num">${H_(KS, W => W.d84 ? W.d84.y20.lb_med : null)}</td></tr>
+      <tr><td>　<b>第 30 年</b>回頭看</td><td class="r num">${C("lb84_30")}${rng("lb84_30")}</td><td class="r num">${H_(KH, W => W.d84 ? W.d84.y30.lb_med : null)}</td><td class="r num">${H_(KS, W => W.d84 ? W.d84.y30.lb_med : null)}</td></tr></table></div>
     <ul class="rules small"><li><b>保守估計</b>：用逐年翻牌研究的誤差修正過（未來 10 年年化最可能約 14%，一半機會 9.5–18%）。照歷史洗牌的數字會比較漂亮，因為過去 20 年剛好是台積電最好的 20 年，<b>規劃生活請用保守估計那一欄</b>。</li>
       <li>「平均每月賺」＝（那一年的資產 − 本金 ＋ 已經領出來的錢）÷ 月數。都是名目金額；每年通膨 2% 的話，20 年後的錢購買力約只剩 2/3，30 年後約剩一半。</li>
-      <li>「最安全」＝照這個金額每月領，20 年後至少 90% 的情況本金還在、領光的不超過 1%。</li></ul></div>`;
+      <li>「最安全」＝照這個金額每月領，20 年後至少 90% 的情況本金還在、領光的不超過 1%。</li>
+      <li><b>晚 2 年領（第 8 年起）</b>：保守估計每月約多 ${wan((PK_CONS.safe84[0] - PK_CONS.safe[0]) * sc)}（${C("safe")} → ${C("safe84")}），因為錢多滾了 2 年、要撐的年數也少 2 年；代價是第 6、7 年沒有這筆收入（少領約 ${wan(PK_CONS.safe[0] * sc * 24)}），大約 第 ${Math.ceil(7 + PK_CONS.safe[0] * 24 / (PK_CONS.safe84[0] - PK_CONS.safe[0]) / 12)} 年左右才追回來，之後就一直比較多。</li></ul></div>`;
   // 時間表
   const yr0 = +st.slice(0, 4);
   const stage = (a, b, name, items) => { const now = y >= a && y <= b; return `<div class="card" style="margin-top:8px;${now ? "border:2px solid var(--pos)" : ""}"><div class="row"><b>第 ${a}${b < 99 ? (b > a ? "–" + b : "") : ""} 年${b >= 99 ? "起" : ""}（${yr0 + a - 1}${b < 99 ? (b > a ? "–" + (yr0 + b - 1) : "") : " 起"}）：${esc(name)}</b>${now ? '<span class="chip long">你現在在這裡</span>' : ""}</div><ol class="rules small">${items.map(x => `<li>${x}</li>`).join("")}</ol></div>`; };
