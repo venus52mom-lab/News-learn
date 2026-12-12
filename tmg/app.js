@@ -388,7 +388,7 @@ function tradeSteps(trades, note) {
   const twIn = sum(sells, "tw"), usIn = sum(sells, "us"), twOut = sum(buys, "tw"), usOut = sum(buys, "us");
   const usNet = usOut - usIn;
   const L = [];
-  const line = t => `<b>${t.amt > 0 ? "買" : "賣"} ${esc(t.sym)}</b> 約 <b class="num">${t.sh != null ? fmt(Math.abs(t.sh)) : "—"}</b> 股（${wan(Math.abs(t.amt))}）`;
+  const line = t => `<b>${t.amt > 0 ? "買" : "賣"} ${esc(SYMN[t.sym] || t.sym)}</b> 約 <b class="num">${t.sh != null ? fmt(Math.abs(t.sh)) : "—"}</b> 股（${wan(Math.abs(t.amt))}）`;
   const tws = sells.filter(t => ACCT[t.key] === "tw"), uss = sells.filter(t => ACCT[t.key] === "us");
   if (tws.length) L.push(`<b>${md(T0)} 9:00 台股賣出</b>（元大 App「下單 → 證券」，市價或略低於前一天收盤的限價；不足 1 張用盤中零股）：${tws.map(line).join("、")}。<br>💰 錢 <b>T+2＝${md(T2)}</b> 進元大銀行交割帳戶。`);
   if (uss.length) L.push(`<b>${md(T0)} 白天下複委託預約賣單</b>（晚上美股開盤成交）：${uss.map(line).join("、")}。<br>💰 美國是 T+1 交割；${mode === "twd" ? `你用<b>台幣扣款</b>，元大會自動把美元換回台幣，約 <b>${md(T2)}～${md(T3)}</b> 進交割帳戶（以元大的入帳通知為準）` : `美元約 <b>${md(T2)}</b> 進複委託外幣帳戶`}。`);
@@ -498,7 +498,7 @@ const PLANS = {
     stages: [["第 1–3 年", 1, 3, "打底", ["500 萬放台美金三腳，不領。"]], ["第 4–5 年", 4, 5, "打工＋RB-4 衛星", ["衛星＝（總資產 − 保本線）× 2，上限 20%，放 RB-4（需要機器人和交易所帳戶）。"]], ["第 6 年起", 6, 99, "開始領", ["照規則領；要特別注意 TQQQ 和幣圈同時大跌的年份。"]]] },
 };
 function planCardBtn(k) {
-  const sel = LS.get("planview", LS.get("myplan", null) || "PK"), mine = LS.get("myplan", null); const p = PLANS[k];
+  const sel = LS.get("planview2", LS.get("myplan", null) || "PK"), mine = LS.get("myplan", null); const p = PLANS[k];
   let sum = "";
   if (k === "PK") { const K = STAT.planK; sum = K ? `第 6 年起最安全每月（保守估計）約 <b>${wan(49000 * pkCap() / 6e6)}</b>・20 年不領每月約 <b>${wan(320000 * pkCap() / 6e6)}</b>` : ""; }
   else { const d = ((STAT.plans || {})[k] || {}).b || {}; sum = `第 6–10 年每月約 <b>${d.inc6_10_med ? wan(d.inc6_10_med) : "—"}</b>・第 10 年組合 <b>${d.port10_med ? wan(d.port10_med) : "—"}</b>`; }
@@ -512,7 +512,7 @@ function planList(sel, mine) {
     <details style="margin-top:8px" ${sel !== "PK" ? "open" : ""}><summary>原本的五個計劃書（穩金台強、穩金組合、金盾、台美金三腳；留著對照）</summary>
     <div class="grid g2" style="margin-top:8px">${old.sort((a, b) => (PLANS[b].star - PLANS[a].star) || a.localeCompare(b)).map(planCardBtn).join("")}</div></details>`;
 }
-function bindPlanList(el, rerender) { el.querySelectorAll("[data-pv]").forEach(b => b.addEventListener("click", () => { LS.set("planview", b.dataset.pv); rerender(); })); }
+function bindPlanList(el, rerender) { el.querySelectorAll("[data-pv]").forEach(b => b.addEventListener("click", () => { LS.set("planview2", b.dataset.pv); rerender(); })); }
 function pkCap() { return +LS.get("pk_cap", 6_000_000) || 6_000_000; }
 // 保守估計（逐年翻牌的誤差範圍；以 600 萬算，其他金額照比例）：[最可能, 一半機會下緣, 上緣]
 const PK_CONS = { nw10: [136000, 74000, 212000], nw20: [320000, 130000, 660000], nw30: [833000, 237000, 2370000], safe: [49000, 29000, 67000], lb10: [122000, null, null], lb20: [240000, 90000, 540000], lb30: [560000, 120000, 1800000], cagr: [.14, .095, .18] };
@@ -596,18 +596,18 @@ function renderPlanK(el, mine) {
   { const b = $("#pk-wd-pick"); if (b) b.addEventListener("click", () => { LS.set("pk_wd_mine", wdSel); renderPlan(); setTimeout(() => $("#pk-wd").scrollIntoView(), 30); }); }
   const calc = () => { const f = $("#pk-ty"); const a = +f.a.value || 0, g = f.g.value === "" ? null : +f.g.value / 100, n = Math.max(1, +f.n.value || 1);
     LS.set("pk_ty", { a: +f.a.value || null, g: f.g.value === "" ? null : +f.g.value, n });
-    const line = 1.02 ** (5 + n - 1) * cap; const safeC = PK_CONS.safe[0] * sc;
+    const line = 1.02 ** (5 + n - 1) * cap; const safeC = PK_CONS.safe[0] * sc; const KHs = STAT.planK && STAT.planK.worlds.hist; const safeI = safeC * (KHs ? KHs.safe_infl / KHs.safe : .92);
     let k = 1, why = "普通年"; if (g != null && n > 1) { if (g >= .2) { k = 1.25; why = "去年賺 ≥ 20%：好年 × 1.25"; } else if (g < -.15) { k = .5; why = "去年虧超過 15%：× 0.5"; } else if (g < 0) { k = .75; why = "去年小虧：× 0.75"; } }
     if (a < .8 * cap) { k = 0; why = "資產低於本金 80%：今年停領，用預備金過"; }
-    const res = { perf: a * .05 * k / 12, fixed: safeC, infl: safeC * 1.02 ** (n - 1), pct4: a * .04 / 12, profit: Math.max(0, a - line) * .5 / 12 };
-    $("#pk-ty-out").innerHTML = `<div class="tw"><table class="tbl small"><tr><th>領法</th><th class="r">今年每月</th><th class="r">今年一年</th><th>說明</th></tr>${Object.keys(PK_WD).map(x => `<tr${x === myW ? ' style="background:var(--chip)"' : ""}><td>${x === myW ? "● " : ""}${esc(PK_WD[x].n)}</td><td class="r num"><b>${fmt(res[x])}</b></td><td class="r num">${fmt(res[x] * 12)}</td><td class="small muted">${x === "perf" ? esc(why) + (n === 1 ? "（第一次領不看去年）" : "") : x === "fixed" ? "保守估計的最安全額" : x === "infl" ? `最安全額 × 1.02 的 ${n - 1} 次方` : x === "profit" ? `保本線 ${wan(line)}` : "年初資產 × 4%"}</td></tr>`).join("")}</table></div>
+    const res = { perf: a * .05 * k / 12, fixed: safeC, infl: safeI * 1.02 ** (n - 1), pct4: a * .04 / 12, profit: Math.max(0, a - line) * .5 / 12 };
+    $("#pk-ty-out").innerHTML = `<div class="tw"><table class="tbl small"><tr><th>領法</th><th class="r">今年每月</th><th class="r">今年一年</th><th>說明</th></tr>${Object.keys(PK_WD).map(x => `<tr${x === myW ? ' style="background:var(--chip)"' : ""}><td>${x === myW ? "● " : ""}${esc(PK_WD[x].n)}</td><td class="r num"><b>${fmt(res[x])}</b></td><td class="r num">${fmt(res[x] * 12)}</td><td class="small muted">${x === "perf" ? esc(why) + (n === 1 ? "（第一次領不看去年）" : "") : x === "fixed" ? "保守估計的最安全額" : x === "infl" ? `跟通膨版起始額 ${fmt(safeI)} × 1.02 的 ${n - 1} 次方` : x === "profit" ? `保本線 ${wan(line)}` : "年初資產 × 4%"}</td></tr>`).join("")}</table></div>
       <div class="small" style="margin-top:4px">你選的領法：<b>${esc(PK_WD[myW].n)}</b> → 今年每月 <b>${fmt(res[myW])}</b> 元，一年 <b>${fmt(res[myW] * 12)}</b> 元。照上面「每年 1 月怎麼領」的步驟賣股、轉帳。</div>`; };
   $("#pk-ty").addEventListener("submit", e => { e.preventDefault(); calc(); }); calc();
 }
 function planYear() { const st = LS.get("planstart", "2026-12-01"); const d = daysBetween(st, today()); return { st, y: d < 0 ? 0 : Math.floor(d / 365.25) + 1 }; }
 function satCalc(tot, y, cap = 5_000_000, lim = .3) { const floor = cap * Math.pow(1.02, Math.max(0, y - 1)); const sat = Math.max(0, Math.min(2 * (tot - floor), lim * tot)); return { floor, sat, core: tot - sat }; }
 function renderPlan() {
-  const el = $("#p-plan"); const PD = STAT.plans || {}; const mine = LS.get("myplan", null); const sel = LS.get("planview", mine || "PK");
+  const el = $("#p-plan"); const PD = STAT.plans || {}; const mine = LS.get("myplan", null); const sel = LS.get("planview2", mine || "PK");
   if (sel === "PK") return renderPlanK(el, mine); const P = PLANS[sel]; const D = PD[sel] || {}; const { st, y } = planYear();
   const row = (lab, k, fm) => `<tr><td>${lab}</td><td class="r num">${D.b ? fm(D.b[k]) : "—"}</td><td class="r num">${D.s ? fm(D.s[k]) : "—"}</td></tr>`;
   const pc = v => pct(v, 0), wn = v => wan(v);
@@ -1077,7 +1077,7 @@ function renderHome() {
   const C = capital(); const H = holdings();
   const sig = newSignals(sls);
   const st = staleList();
-  let h = signalCard(sls);
+  let h = fallbackBanner() + signalCard(sls);
   // 1) 新訊號：大橫幅（依持股算要買賣多少）
   for (const s of sig) {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
@@ -1153,7 +1153,7 @@ function renderTmg() {
   const sls = sleevesNow(); const C = capital(); const H = holdings();
   const st = staleList();
   const hv = LS.get("hold", {}) || {};
-  let h = `<h2>主角：${esc(MAIN)}</h2><div class="muted small" style="margin:-6px 0 10px">${esc(B.desc)}${pool(MAIN_POOL) ? `｜20 年回測年化 ${pct(pool(MAIN_POOL).stats.full.cagr)}、最大回撤 ${pct(pool(MAIN_POOL).stats.full.mdd)}｜排行榜第 3 名、五關 10 分` : ""}</div>`;
+  let h = fallbackBanner() + `<h2>主角：${esc(MAIN)}</h2><div class="muted small" style="margin:-6px 0 10px">${esc(B.desc)}${B.key === MAIN_KEY && pool(MAIN_POOL) ? `｜20 年回測年化 ${pct(pool(MAIN_POOL).stats.full.cagr)}、最大回撤 ${pct(pool(MAIN_POOL).stats.full.mdd)}｜排行榜第 3 名、五關 10 分` : ""}</div>`;
   h += planCard(sls, C, H, newSignals(sls), "tmg");
   if (st.list.length) h += `<div class="banner warn"><b>⚠ 資料有缺：</b>${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}。
     自動更新還會再試；急的話請到元大 App 查收盤價，填在下面「<a href="#tmg" onclick="setTimeout(()=>document.getElementById('data-card').scrollIntoView(),50)">手動補資料</a>」，網頁會用一樣的規則幫你算。</div>`;
@@ -1218,6 +1218,10 @@ function renderTmg() {
   drawCompare("tmg");
 }
 
+function fallbackBanner() {
+  const K = LIVE.combos.find(c => c.key === MAIN_KEY);
+  return B && B.key !== MAIN_KEY ? `<div class="banner warn"><b>⚠ 主角「積電穩金進取」今天的資料不夠，算不出來</b>（${esc(K && K.error || "沒有資料")}），這一頁暫時顯示原本的穩金組合。00631L 的訊號兩個組合一樣，照常看；台積電、黃金、QQQ 是長抱，不受影響。自動更新抓到資料後就會恢復。</div>` : "";
+}
 // 怎麼操作：每個部位怎麼在元大下單（依組合的部位自動產生，換主角不用改）
 function opsCard(sls, title = "怎麼操作（元大證券 App）") {
   const tsPx = px("2330");
@@ -1877,7 +1881,7 @@ function obsCard() {
 /* ---------------- 歷史：20 年進出場標記、每次賺賠 ---------------- */
 const HC = [["jk", "積電穩金進取（主角）", "--gold", ["TW50h"]], ["jg", "穩金組合", "--pos", ["TW50h"]], ["nc_B", "台美金三腳", "--us", ["TW50h", "TQQQ200"]], ["rb4", "RB-4", "--tw", ["TW50h"]], ["ref_631", "00631L 長抱", "--warn-fg", []], ["ref_0050", "0050 長抱", "--pos", []]];
 const SIGN = { TW50h: "00631L 回撤出場", TQQQ200: "TQQQ 趨勢（QQQ 200 日線）" };
-function histOpt() { return Object.assign({ sel: ["jk", "jg"], mk: true, log: true, per: "all", sig: ["TW50h"] }, LS.get("hopt", {})); }
+function histOpt() { return Object.assign({ sel: ["jk", "jg"], mk: true, log: true, per: "all", sig: ["TW50h"] }, LS.get("hopt2", {})); }
 const PER = { all: ["全部", "2006-01-01", "2099-12-31"], a: ["2006–2012", "2006-01-01", "2012-12-31"], b: ["2013–2019", "2013-01-01", "2019-12-31"], c: ["2020 至今", "2020-01-01", "2099-12-31"] };
 function histScale(Hs) {          // 舊的 Yahoo 歷史是分割前的價格尺度 → 換成現在 00631L 的價格（跟元大 App 看到的一樣）
   const L = (LIVE.bench || {})["00631L"]; if (!L) return 1;
@@ -1919,8 +1923,8 @@ function renderHist() {
         ${yrs.slice().reverse().map(Y => { const a = gy(PK, Y), b = gy(PJ, Y); return `<tr><td class="num">${Y}</td>${cell(a)}${cell(b)}${cell(gy(P0, Y))}<td class="r num ${a - b >= 0 ? "pos" : "neg"}">${a != null && b != null ? spct(a - b, 1) : "—"}</td></tr>`; }).join("")}</table></div>
         <div class="muted small">20 年合計：積電穩金進取年化 ${pct(PK.stats.full.cagr)}、最大回撤 ${pct(PK.stats.full.mdd)}；穩金組合 ${PJ ? `${pct(PJ.stats.full.cagr)}、${pct(PJ.stats.full.mdd)}` : "—"}。00631L 的進出場兩個組合一樣，差別來自台積電（積電 30%）和 QQQ、0050（穩金 21%、5%）、黃金比例。2026 年是到 ${esc(STAT.end)}。</div></div>`; } }
   el.innerHTML = h;
-  el.querySelectorAll("[data-h]").forEach(c => c.addEventListener("change", () => { const n = histOpt(); n[c.dataset.h] = [...el.querySelectorAll(`[data-h="${c.dataset.h}"]:checked`)].map(x => x.value); LS.set("hopt", n); renderHist(); }));
-  el.querySelectorAll("[data-hs]").forEach(b => b.addEventListener("click", () => { const n = histOpt(); const v = b.dataset.v; n[b.dataset.hs] = v === "true" ? true : v === "false" ? false : v; LS.set("hopt", n); renderHist(); }));
+  el.querySelectorAll("[data-h]").forEach(c => c.addEventListener("change", () => { const n = histOpt(); n[c.dataset.h] = [...el.querySelectorAll(`[data-h="${c.dataset.h}"]:checked`)].map(x => x.value); LS.set("hopt2", n); renderHist(); }));
+  el.querySelectorAll("[data-hs]").forEach(b => b.addEventListener("click", () => { const n = histOpt(); const v = b.dataset.v; n[b.dataset.hs] = v === "true" ? true : v === "false" ? false : v; LS.set("hopt2", n); renderHist(); }));
   if (!window.Chart) return;
   // 圖 1：組合曲線＋進出場標記
   const ix = Hs.d.map((d, i) => d >= p0 && d <= p1 ? i : -1).filter(i => i >= 0); const labels = ix.map(i => Hs.d[i]);
@@ -1992,6 +1996,7 @@ function renderHelp() {
     <li>不要在這裡輸入帳號、密碼或身分證字號。</li></ul></div>
   <div class="card"><h3>主角「${esc(MAIN)}」的來源</h3><div class="small">積電穩金進取＝原本的穩金組合，把大部分 QQQ 和 0050 換成<b>台積電長抱</b>、黃金拉高到 40%：00631L 回撤出場 25%／黃金 40%／台積電 30%／QQQ 5%。排行榜第 3 名，五關驗證 10 分（第 1 名是它再加「用賺來的錢買比特幣趨勢」）。
     ${pool(MAIN_POOL) ? `20 年回測（2006–2026）：年化 ${pct(pool(MAIN_POOL).stats.full.cagr)}、最大回撤 ${pct(pool(MAIN_POOL).stats.full.mdd)}、夏普 ${fmt(pool(MAIN_POOL).stats.full.sharpe, 2)}。` : ""}
+    （這裡的年化用日曆年算；排行榜寫的 17.3% 是同一條回測線，用「一年 252 個交易日」算，所以看起來少一點。）
     五關（10 年、每種 2000 個宇宙）：照歷史洗牌賠錢機率約 0.4%；未來報酬砍半（降速）約 11.6%；造價打折約 11.8%；網路泡沫、金融海嘯、2022、日本化最大跌 37%／27%／23%／42%。
     為什麼換：台積電不用換匯、2011、2012、2015、2018 這些大盤不好的年份還是正報酬，剛好補到穩金組合賠錢的年份，所以三種變差宇宙的賠錢機率都比較低。
     要注意：00631L 持有時，加上它裡面的台積電，實際押在台積電上約 5 成；台積電或台海出事時會比穩金組合痛。原本的穩金組合還在「<a href="#obs">觀察區</a>」可以看。這些都是回測和模擬，不保證未來。</div></div>
