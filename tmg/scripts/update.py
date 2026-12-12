@@ -336,7 +336,7 @@ def fetch_all():
                 merged.update({d: v for d, v in got.items() if d not in merged})   # 備用：只補缺的日子
             used.append(nm)
             last = max(merged) if merged else ""
-            if not want or last >= want or len(used) >= 4:
+            if (not want or last >= want or len(used) >= 4) and (len(merged) >= 300 or len(used) >= 4):   # 歷史太短（例如新加的商品、Yahoo 沒抓到）就再用下一個來源補長
                 break
         ds = sorted(merged)[-1400:]
         cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}   # 4 位小數：檔案小一半
