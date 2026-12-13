@@ -2043,8 +2043,13 @@ function cmpSeries(k, per = 20) {
     }
   }
   // 更長的期間：2006 年以前接上模擬推估的月資料（STAT.long，2005-12＝1），再從選的那一年重新算成 1 元
-  let sim = false, dead = null, start = pts[0].x;
-  if (per > 20) {
+  let sim = false, dead = null, start = pts[0].x, under = 0;
+  const KL = k === "ref_khh" && per > 20 && STAT.long && STAT.long.khh && STAT.long.khh[per];
+  if (KL) {                                                  // 房地產：在那一年用 1 元自備款買進、一直抱到現在（嚴格版，含買賣成本，所以一開始約 0.65）
+    const [y0, m0] = CPER[per].split("-").map(Number);
+    pts = KL.map((v, i) => { const t = y0 * 12 + m0 - 1 + i; if (v <= 0) under++; return { x: `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`, y: Math.max(v, .01) }; });
+    sim = true; start = pts[0].x; ext = 0; last = STAT.end;
+  } else if (per > 20) {
     const Lg = STAT.long && STAT.long.s[k];
     if (Lg && pts[0].x === STAT.months[0]) { const f = pts[0].y; pts = STAT.long.months.map((m, i) => ({ x: m, y: Lg[i] * f })).concat(pts); sim = true; }
     pts = pts.filter(q => q.x >= CPER[per]); if (!pts.length) return null;
@@ -2061,7 +2066,7 @@ function cmpSeries(k, per = 20) {
   // 不複利：每個月都只用最初的 1 元，賺的拿出來放旁邊 → 1 ＋ 每月報酬加總
   const simple = [{ x: pts[0].x, y: 1 }]; let acc = 1;
   for (let i = 1; i < pts.length; i++) { acc += pts[i].y / pts[i - 1].y - 1; simple.push({ x: pts[i].x, y: acc }); }
-  return { p, pts, simple, last, ext, sim, dead, start, stats };
+  return { p, pts, simple, last, ext, sim, dead, start, stats, under };
 }
 function cmpOpt() { return Object.assign({ log: true, comp: true, per: 20, sel: ["jk", "jg", "nc_B", "ref_0050", "ref_qqq", "ref_spx", "ref_khh"] }, LS.get("cmp2", {})); }
 function compareCard(id) {
@@ -2069,7 +2074,7 @@ function compareCard(id) {
   const rows = CMP.filter(([k]) => o.sel.includes(k)).map(([k, n]) => { const r = cmpSeries(k, o.per); if (!r) return ""; const s = r.stats;
     const v = (o.comp ? r.pts : r.simple).at(-1).y;
     const ys = yrs.map(Y => { const y = r.p.years.find(q => q[0] === Y); return y ? `<span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>` : "—"; }).join("<br>");
-    return `<tr${k === MAIN_POOL ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : ["ref_spx", "ref_khh"].includes(k) ? `<br><span class="muted small">只到 ${esc(STAT.end)}（${k === "ref_khh" ? "房價沒有每天的報價" : "沒有每天自動接"}）</span>` : '<br><span class="neg small">沒接上</span>'}${r.start > CPER[o.per] ? `<br><span class="muted small">${esc(r.start)} 才開始（之前沒有資料）</span>` : ""}${r.dead ? `<br><span class="neg small">${esc(r.dead.slice(0, 4))} 年跌掉 99.9%，當作歸零</span>` : ""}</td><td class="r num">${r.dead ? '<span class="neg">歸零</span>' : pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
+    return `<tr${k === MAIN_POOL ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : ["ref_spx", "ref_khh"].includes(k) ? `<br><span class="muted small">只到 ${esc(STAT.end)}（${k === "ref_khh" ? "房價沒有每天的報價" : "沒有每天自動接"}）</span>` : '<br><span class="neg small">沒接上</span>'}${r.start > CPER[o.per] ? `<br><span class="muted small">${esc(r.start)} 才開始（之前沒有資料）</span>` : ""}${r.dead ? `<br><span class="neg small">${esc(r.dead.slice(0, 4))} 年跌掉 99.9%，當作歸零</span>` : ""}${r.under ? `<br><span class="neg small">有 ${r.under} 個月房子賣掉也還不清貸款（資不抵債，圖上畫在 0.01）</span>` : ""}</td><td class="r num">${r.dead ? '<span class="neg">歸零</span>' : pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
   const seg = (key, a, b) => `<span class="seg">${[[true, a], [false, b]].map(([val, lab]) => `<button type="button" class="${o[key] === val ? "on" : ""}" data-cmp="${key}" data-v="${val}">${lab}</button>`).join("")}</span>`;
   return `<div class="card" style="margin-top:12px" id="cmp-${id}"><h3 style="margin:0">累積獲利比較（每 1 元）</h3>
     <div class="muted small">${o.per > 20 ? `${CPER[o.per].slice(0, 4)}–2005 年是<b>模擬推估</b>、2006 年起回測，` : "2006 年起回測，"}${esc(STAT.end)} 之後每天收盤自動接上（最新 ${esc((cmpSeries(MAIN_POOL) || cmpSeries("jg") || {}).last || "")}）</div>
@@ -2081,7 +2086,7 @@ function compareCard(id) {
         <li>美股：每年含息報酬照 Damodaran 的歷史資料（1928 起），1970 起用真實每日價格；那斯達克 100 在 1985 年以前不存在，用「標普 1.25 倍的漲跌」代替。</li>
         <li>台股：1967–1996 年用加權指數年底的大約數字、1997 起用真實資料；<b>1967 年以前台灣沒有股市</b>，用「美股＋台股的波動」代替。台積電 2000 年以前用台股 1.2 倍代替（不加它自己的超額報酬）。00631L、TQQQ 這些槓桿 ETF 以前都不存在，是用 2 倍、3 倍去算的。</li>
         <li>黃金：1934–1967 年是官方固定價（美國人那時候甚至不能合法持有），幾乎沒有報酬。匯率 1972 年以前當作固定。</li>
-        <li><b>高雄房地產 2006 年以前完全是模擬</b>（沒有可用的房價資料）：假設房價每年約漲 5.5%、1986–1990 大漲、1991–2003 緩跌，再隨機起伏。</li>
+        <li><b>高雄房地產 2006 年以前完全是模擬</b>（沒有可用的房價資料）：假設房價平常每年約漲 4.5%、跟著股市景氣一起起伏、1944–45 年戰爭轟炸大跌、1986–1990 大漲、1991–2003 緩跌；2006 起接真實的高雄平均單價。每個期間都假設「在那一年用 1 元自備款買進一直住」，算法跟 20 年那條一樣嚴格。</li>
         <li>每天的漲跌路徑是用 40 種推估裡選中間那一種；換一種路徑，結果可能差很多。跌掉 99.9% 的（槓桿長抱）當作歸零。</li></ul></div>` : ""}
     <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>組合</th><th class="r">年化</th><th class="r">最大回撤</th><th class="r">夏普</th><th class="r">${o.comp ? "累積倍數" : "累積賺（元）"}</th><th class="r">${yrs.join("<br>")}</th></tr>${rows}</table></div>
     <details><summary>這兩個切換是什麼意思</summary><ul class="rules small">
@@ -2090,7 +2095,7 @@ function compareCard(id) {
       <li><b>對數尺度</b>只是畫法：縱軸上同樣的高度代表同樣的百分比（1→2 倍和 10→20 倍一樣高），早期的漲跌看得清楚。<b>一般尺度</b>就是照金額畫，最近幾年會看起來特別陡。</li>
       <li>年化、最大回撤、夏普都是複利算的，不受切換影響。00631L 長抱 2014 年上市前是用 2 倍 0050 扣成本模擬的，2008 年那段回撤 91% 就是槓桿長抱的風險；0056 從 2007 年底上市才開始畫。積電穩金進取、穩金組合都用五關的正式引擎算；台美金三腳用比較簡化的算法，大約多算 1 個百分點。</li>
       <li><b>那斯達克 100、標普 500、TQQQ</b>：都是買了一直抱著、換成台幣算（含配息、扣費用）。TQQQ 2010 年上市前是用 3 倍那斯達克扣成本模擬的，2008 年那段幾乎歸零（最大跌 95%），這就是 3 倍槓桿長抱的風險。</li>
-      <li><b>高雄房地產（5 倍）</b>：自備 2 成、向銀行貸 8 成，所以房價漲跌對你的自備款是 5 倍。每 1 元自備款：房子值 5、貸款 4；每年加上自己住<b>省下的房租</b>（房價的 2%），扣掉<b>房貸利息</b>（2006–08 年 2.5%、2009–21 年 1.8%、之後約 2.2%）和<b>房屋稅、地價稅、修繕</b>（房價的 0.5%），一開始先扣買房稅費（所以從 0.9 開始）。房價用高雄平均每坪單價的年度資料連起來，所以<b>線看起來很平滑、回撤和波動都被低估</b>（真實房價也會跌，只是沒有每天的報價）；自己的房子還會折舊，實際報酬可能更低。沒算還本金（等於只繳利息），也沒算急用錢時很難賣、賣房要再付 2–3% 稅費。</li></ul></details></div>`;
+      <li><b>高雄房地產（5 倍，嚴格版）</b>：自備 2 成、向銀行貸 8 成，房價漲跌對你的自備款是 5 倍。每 1 元自備款：房子值 5、貸款 4（<b>30 年本息平均攤還</b>，房貸利率 2006–08 年 2.7%、2009–21 年 2.0%、之後 2.4%）。加上自己住<b>省下的房租</b>（房子現值 2%／年），扣掉<b>利息</b>和<b>房屋稅、地價稅、修繕、管理費</b>（0.8%／年）；自己的房子<b>每年折舊 1%</b>（平均單價裡有很多新房子）；線上每一點都是「<b>今天賣掉、扣仲介和稅 4%、還清貸款、扣當初買房稅費 3%</b>」實際拿得到的錢，所以一開始只有約 0.65。省下來的現金不再拿去投資。房價用高雄平均每坪單價的年度資料連起來，<b>線還是比真實平滑</b>，真實的回撤會更大。</li></ul></details></div>`;
 }
 function drawCompare(id) {
   const o = cmpOpt();
