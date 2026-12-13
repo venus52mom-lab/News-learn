@@ -34,7 +34,7 @@ try{ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply
 
 /* ---------- 頁首導覽 ---------- */
 function pageNav(active){
-  const p = [['index.html','📰 新聞'],['radio.html','📻 新聞廣播'],['reader.html','📖 電子書']];
+  const p = [['index.html','📰 新聞'],['radio.html','📻 新聞廣播'],['listen.html','🎧 聽力測驗'],['reader.html','📖 電子書']];
   return `<nav class="pages">${p.map(([h, n]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${n}</a>`).join('')}</nav>`;
 }
 
