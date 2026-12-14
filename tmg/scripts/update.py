@@ -605,7 +605,8 @@ def year_returns(b):
     eq = b.get("eq") or []
     if pts and eq:
         m_last, v_last = pts[-1]
-        base = next((v for d, v in eq if d[:7] >= m_last), None)   # 紙上模擬在回測最後那個月的值，用來接起來
+        end = st.get("end") or (m_last + "-31")                    # 回測月線的最後一個點＝這一天的收盤
+        base = next((v for d, v in reversed(eq) if d <= end), None) # 紙上模擬在同一天的值，用來接起來（跟網頁一樣）
         if base:
             cur = {}
             for d, v in eq:

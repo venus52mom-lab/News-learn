@@ -107,7 +107,13 @@ function staleList() {
   const seen = new Set(); const list = [];
   for (const p of P) { if (seen.has(p.it.sym)) continue; seen.add(p.it.sym); list.push({ k: p.it.sym, last: p.it.last, ok: p.it.ok, err: (p.it.err || []).join("；"), miss: p.s.miss, behind: p.s.behind }); }
   const runAge = (Date.now() / 1000 - LIVE.made_ts) / 3600;
-  return { list, runAge };
+  // 排程（UTC）：週一到五 06:40、07:40、21:30、22:30；週二到六 01:30。算從上次更新後「應該跑」的次數（多給 90 分鐘延遲）
+  let missed = 0; const end = Date.now() - 90 * 60e3;
+  for (let t = Math.ceil(LIVE.made_ts * 1000 / 600e3) * 600e3; t <= end && missed < 99; t += 600e3) {
+    const d = new Date(t), w = d.getUTCDay(), hm = d.getUTCHours() * 60 + d.getUTCMinutes();
+    if ((w >= 1 && w <= 5 && [400, 460, 1290, 1350].includes(hm)) || (w >= 2 && w <= 6 && hm === 90)) missed++;
+  }
+  return { list, runAge, missed };
 }
 
 // 用伺服器的歷史收盤＋你補的價格，照回測同一套規則重算
@@ -557,7 +563,7 @@ function renderPlanK(el, mine) {
       <li><b>晚 2 年領（第 8 年起）</b>：保守估計每月約多 ${wan((PK_CONS.safe84[0] - PK_CONS.safe[0]) * sc)}（${C("safe")} → ${C("safe84")}），因為錢多滾了 2 年、要撐的年數也少 2 年；代價是第 6、7 年沒有這筆收入（少領約 ${wan(PK_CONS.safe[0] * sc * 24)}），大約 第 ${Math.ceil(7 + PK_CONS.safe[0] * 24 / (PK_CONS.safe84[0] - PK_CONS.safe[0]) / 12)} 年左右才追回來，之後就一直比較多。</li></ul></div>`;
   // 時間表
   const yr0 = +st.slice(0, 4);
-  const stage = (a, b, name, items) => { const now = y >= a && y <= b; return `<div class="card" style="margin-top:8px;${now ? "border:2px solid var(--pos)" : ""}"><div class="row"><b>第 ${a}${b < 99 ? (b > a ? "–" + b : "") : ""} 年${b >= 99 ? "起" : ""}（${yr0 + a - 1}${b < 99 ? (b > a ? "–" + (yr0 + b - 1) : "") : " 起"}）：${esc(name)}</b>${now ? '<span class="chip long">你現在在這裡</span>' : ""}</div><ol class="rules small">${items.map(x => `<li>${x}</li>`).join("")}</ol></div>`; };
+  const stage = (a, b, name, items) => { const now = y >= a && y <= b; return `<div class="card" style="margin-top:8px;${now ? "border:2px solid var(--pos)" : ""}"><div class="row"><b>第 ${a}${b < 99 ? (b > a ? "–" + b : "") : ""} 年${b >= 99 ? "起" : ""}${stageCal(st, a, b)}：${esc(name)}</b>${now ? '<span class="chip long">你現在在這裡</span>' : ""}</div><ol class="rules small">${items.map(x => `<li>${x}</li>`).join("")}</ol></div>`; };
   h += `<h3 style="margin-top:16px">一步一步做</h3>
     ${stage(1, 5, "打底：一毛都不領", [`把 ${wan(cap)} 照「<a href="#tmg">主角</a>」頁的「第一次換成積電穩金進取」一次配好（00631L 的那份照訊號：空手時先放台幣現金）。`, "生活費從預備金拿；有打工收入更好，錢多就再投進來（記一筆「存入資金」）。", "每天：總覽有紅色橫幅（00631L 訊號）才動；每月第一個交易日看「今天要做什麼」有沒有部位超出範圍。", "每筆買賣都記進交易紀錄；每月到「資金」頁下載備份。", "第 5 年 12 月：先選好第 6 年要用哪一種領法（下面），把預備金補到 12 個月生活費。"])}
     ${stage(6, 99, "每年 1 月領一次", ["照下面「每年 1 月怎麼領：一步一步」做，一年只賣一次股票，錢放活存、每月自動轉給自己。", "其他時間跟前 5 年一樣：照訊號、月初調比例。", "大跌的年份照規則少領，不要因為害怕多賣，也不要因為大漲就加碼領。", "第 11 年起：可以考慮用「賺來的錢」放一點比特幣趨勢衛星（排行榜第 1 名的做法，上限總資產 10%），想穩就不用。"])}`;
@@ -630,7 +636,7 @@ function renderPlan() {
         ${sel === "P1" ? row("第 6 年買得起房的機率（組合 ≥ 900 萬）", "bought", pc) : ""}</table></div>
       <div class="muted small">「未來變差」＝台股、美股、黃金、債券的長期漲幅都只剩過去的一半，每條路徑重算 00631L 和 TQQQ 的訊號。在那種世界裡，每個版本都會吃緊：光靠 500 萬又要付逐年上漲的生活費，20 年後有相當比例會用完。所以<b>能多打工幾年、或生活費壓低一點，比換任何組合都有用</b>。</div>
       <h3 style="margin-top:14px">一步一步做（你的第 1 年從 <input type="month" id="plan-st" value="${esc(st.slice(0, 7))}" style="font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"> 開始算，現在是第 <b>${y || "0（還沒開始）"}</b> 年）</h3>
-      ${P.stages.map(([lab, a, b, name, items]) => { const now = y >= a && y <= b && a > 0; const yr0 = +st.slice(0, 4); const cal = a ? `（${yr0 + a - 1}${b < 99 ? (b > a ? "–" + (yr0 + b - 1) : "") : " 起"}）` : "";
+      ${P.stages.map(([lab, a, b, name, items]) => { const now = y >= a && y <= b && a > 0; const yr0 = +st.slice(0, 4); const cal = a ? stageCal(st, a, b) : "";
         return `<div class="card" style="margin-top:8px;${now ? "border:2px solid var(--pos)" : ""}"><div class="row"><b>${esc(lab)}${cal}：${esc(name)}</b>${now ? '<span class="chip long">你現在在這裡</span>' : ""}</div><ol class="rules small">${items.map(x => `<li>${x}</li>`).join("")}</ol></div>`; }).join("")}
     </div>`;
   // 衛星計算機
@@ -877,10 +883,10 @@ function renderCap() {
   let h = `<h2>資金：投入多少、現在多少、每個部位有多少錢</h2>`;
   if (!H) h += `<div class="banner warn">還沒有你的持股資料。最簡單：在下面「對帳」直接填元大帳戶上的股數和交割帳戶餘額，按「對齊」；或在「主角」頁記交易紀錄。</div>`;
   else {
-    const dep = L ? L.dep : (LS.get("cap", null) || 0), tot = H.v.total, gain = tot - dep;
+    const dep = L ? L.dep : (LS.get("cap", null) || LS.get("wd2", {}).cap || 6_000_000), tot = H.v.total, gain = tot - dep;
     const J = journal(); const d0 = J.length ? J.map(e => e.d).sort()[0] : null; const yrs = d0 ? daysBetween(d0, today()) / 365.25 : 0;
     h += `<div class="grid g4">
-      <div class="card kpi"><div class="l">投入本金（存入 − 提領）</div><div class="v num">${wan(dep)}</div><div class="muted small">${d0 ? `從 ${esc(d0)} 開始` : "沒有交易紀錄時用你填的本金"}</div></div>
+      <div class="card kpi"><div class="l">投入本金（存入 − 提領）</div><div class="v num">${wan(dep)}</div><div class="muted small">${d0 ? `從 ${esc(d0)} 開始` : `沒有交易紀錄，先用「提領」頁填的本金（${wan(dep)}）`}</div></div>
       <div class="card kpi"><div class="l">現在總資產</div><div class="v num">${wan(tot)}</div><div class="muted small">股票市值＋交割帳戶現金，用最新收盤價</div></div>
       <div class="card kpi"><div class="l">總共賺（賠）</div><div class="v num ${gain >= 0 ? "pos" : "neg"}">${wan(gain)}</div><div class="muted small">${dep > 0 ? spct(gain / dep) : ""}${yrs >= 1 && dep > 0 ? `，年化 ${spct(Math.pow(tot / dep, 1 / yrs) - 1)}` : ""}</div></div>
       <div class="card kpi"><div class="l">算訊號下單用的資金</div><div class="v num">${wan(C.total)}</div><div class="muted small">${esc(C.from)}</div></div></div>`;
@@ -1103,8 +1109,8 @@ function renderHome() {
       <div class="row" style="margin-top:10px"><a class="btn sm" href="#tmg">看細節和計算</a>${s.acked ? "" : `<button class="btn sm ghost" data-ack="${esc(s.id)}">我已經下單了</button>`}</div></div>`;
   }
   // 2) 資料抓不到
-  if (st.list.length || st.runAge > 30) {
-    h += `<div class="banner warn"><b>⚠ 資料有缺</b>：${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}${st.runAge > 30 ? `${st.list.length ? "；" : ""}自動更新已經 ${fmt(st.runAge)} 小時沒跑了` : ""}。
+  if (st.list.length || st.missed >= 2) {
+    h += `<div class="banner warn"><b>⚠ 資料有缺</b>：${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}${st.missed >= 2 ? `${st.list.length ? "；" : ""}自動更新已經 ${fmt(st.runAge)} 小時沒跑了（漏了 ${st.missed} 次排程）` : ""}。
       訊號可能不準。請到元大 App 查收盤價，到「主角」頁最下面的「手動補資料」填上，網頁會幫你重算。</div>`;
   }
   // 2b) 偵測到分割
@@ -1185,7 +1191,7 @@ function renderTmg() {
       return `<tr><td>${esc(o.ph ? "0050 暫放" : SHORT[sl.key])}</td><td class="r num">${wan(o.tgt)}</td><td class="r num">${o.cur == null ? "—" : wan(o.cur)}</td><td class="r num">${o.diff == null ? "—" : wan(o.diff)}</td><td>${todo}</td></tr>`;
     }).join("")}
     <tr><td>現金（台幣＋美元）</td><td class="r num">${wan(C.total - oo.reduce((a, o) => a + o.tgt, 0))}</td><td class="r num">${H ? wan(H.v.cash) : "—"}</td><td></td><td class="muted small">00631L 空手／半倉時沒買的錢</td></tr></table></div>
-    <div class="note muted small">平常只有 00631L <b>訊號改變</b>才動；比例偏離只在<b>每月第一個交易日</b>檢查，00631L 偏離超過 8%、黃金／QQQ／0050 超過 15% 才調。00631L 空手或半倉時，沒買的那份留現金，不要拿去補其他部位。</div></div>`;
+    <div class="note muted small">平常只有 00631L <b>訊號改變</b>才動；比例偏離只在<b>每月第一個交易日</b>檢查，00631L 偏離超過 8%、黃金／台積電／QQQ 超過 15% 才調。00631L 空手或半倉時，沒買的那份留現金，不要拿去補其他部位。</div></div>`;
 
   // 我的持股
   h += `<div class="card" style="margin-top:12px"><h3>我的持股（只存在這台裝置）</h3>${journal().length ? `<div class="banner info small">你已經有交易紀錄，持股和現金改用<b>下面的交易紀錄</b>自動算，這裡填的不會用到。</div>` : ""}
@@ -1510,7 +1516,7 @@ function renderWd() {
   h += actualCard(cfg, cap, H);
   // 這個月的提醒
   h += `<div class="banner ${started ? pick.cls : "info"} big" style="margin-top:12px">
-    <div class="t">${started ? `這個月建議領：${fmt(pick.v)} 元（${esc(pick.lab)}）` : `還在累積期：再 ${cfg.delay - months} 個月開始領（${esc(addMonths(cfg.start, cfg.delay))} 起）`}</div>
+    <div class="t">${started ? `這個月建議領：${fmt(pick.v)} 元（${esc(pick.lab)}）` : `還在累積期：第一次領在 ${esc(firstJan(addMonths(cfg.start, cfg.delay)).replace("-", " 年 ").replace("01", "1"))} 月（再約 ${Math.max(0, Math.round(daysBetween(today(), firstJan(addMonths(cfg.start, cfg.delay)) + "-01") / 30.44))} 個月），之後每年 1 月領一次`}</div>
     <div>${started ? `${esc(pick.note)}。一年 ${fmt(pick.v * 12)} 元，建議<b>每年一月一次領出來</b>放活存，每月轉給自己。` : `到時候保守估計的最安全額約每月 <b>${fmt(cap * consW)}</b> 元（範圍見下面）；下面可以先看各種領法的差別。`}</div></div>`;
   h += `<div class="card"><h3>${started ? "各種領法，現在每月可以領多少" : `到第 ${Math.round(cfg.delay / 12) + 1} 年開始領時，每月可以領多少：一個範圍`}（點一下選你要的）</h3>
     <div class="banner info small">這些數字是<b>「到開始領的那一年」</b>的金額，不是今天。${cfg.delay > 0 ? `前 ${Math.round(cfg.delay / 12)} 年不領，錢先滾大（照歷史中位數，開始領時資產約 ${wan(cap * vS)}），所以能領的比你今天想像的多。` : ""}<b>同一件事有三種算法</b>：樂觀（照歷史）、保守（建議）、悲觀（報酬砍半），實際大概會落在悲觀和樂觀之間。<b>規劃生活用保守估計</b>；樂觀和中位數只當「最多不要超過」的上限。</div><div class="stack">
@@ -1557,12 +1563,12 @@ function renderWd() {
   const over = H ? oo.filter(o => !o.ph && o.cur != null).sort((a, b) => (b.cur - b.tgt) - (a.cur - a.tgt)) : [];
   h += `<div class="card" style="margin-top:12px"><h3>怎麼領（每年一月做一次）</h3><ol class="rules">
     <li><b>決定今年領多少</b>：一月第一個交易日（剛好也是月初調比例的日子），用上面的表選一種領法，今年金額＝每月 × 12。</li>
-    <li><b>先拿現金</b>：00631L 空手或半倉時留著的台幣現金可以直接拿，不用賣股票。</li>
+    <li><b>現金先不要拿</b>：00631L 空手或半倉時留著的台幣現金，是它等進場訊號要買回來的錢，不能當生活費；照比例算得出多的才拿（「一月怎麼領」那張表會算好）。</li>
     <li><b>不夠再賣，從超出目標最多的那個部位賣</b>：看「主角」頁的表，哪個部位比目標多就先賣它；都差不多就照比例（${B.sleeves.map(x => `${SHORT[x.key]} ${pct(x.w, 0)}`).join("、")}）。${over.length ? `<br>你現在超出最多的是 <b>${esc(SHORT[over[0].sl.key])}</b>（${over[0].cur - over[0].tgt >= 0 ? "多" : "少"} ${wan(Math.abs(over[0].cur - over[0].tgt))}）。` : ""}</li>
     <li><b>賣完照剩下的總資產把各部位調回比例</b>，跟月初調整一起做，一次做完省手續費。</li>
     <li>領出來的錢放<b>台幣活存或定存</b>，每個月轉一次給自己。這樣盤中大跌也不影響這一年的生活費。</li>
     <li><b>另外放 6–12 個月生活費的預備金</b>，壞年停領或少領時用。</li>
-    <li>美元的兩個部位（GLDM、QQQ）賣掉後是美元，在元大複委託「換匯」換回台幣再轉出。</li>
+    <li>GLDM、QQQ 賣掉後：${usdMode() === "twd" ? "你用台幣扣款，元大會自動換回台幣，約 T+2～T+3 進交割帳戶" : "是美元，在元大複委託「換匯」換回台幣再轉出"}。</li>
     <li>一年中間臨時要用錢：先用預備金，不要為了一筆小錢在年中賣股票。</li></ol></div>`;
   el.innerHTML = h;
   $("#wd-f").addEventListener("change", () => { const f = new FormData($("#wd-f")); LS.set("wd2", { ...cfg, cap: +f.get("cap"), start: f.get("start") || today(), delay: +f.get("delay") }); renderWd(); });
@@ -1662,8 +1668,8 @@ function arHow(c, cap, H) {
             <tr><td><b>領出</b></td><td></td><td class="r num"><b>${wan(yearAmt)}</b></td><td class="muted">轉去生活費帳戶</td></tr></table></div>
             ${P.extra > 1000 ? `<div class="small neg">你還有 TQQQ ${wan(P.extra)}，也一起賣掉，算在現金裡。</div>` : ""}
             <div class="small muted">只想領錢、不想順便調比例的話：照表只做「賣」的那幾列、跳過「買」也可以，但比例會慢慢跑掉。</div></li>
-          <li><b>台股（00631L、0050）</b>：9:00 開盤在元大 App「下單 → 證券」賣出，價格選市價或略低於前一天收盤；不足 1 張的用盤中零股。<b>T+2</b>（第三個交易日）錢才進交割帳戶。</li>
-          <li><b>美股（GLDM、QQQ）</b>：白天在「複委託」下預約賣單，晚上美股開盤成交；<b>T+1</b> 美元進複委託帳戶 →「複委託 → 換匯」換成台幣 →「出金」轉回台幣交割帳戶（通常再 1–2 個工作天）。</li></ul></li>
+          <li><b>台股（00631L、台積電 2330）</b>：9:00 開盤在元大 App「下單 → 證券」賣出，價格選市價或略低於前一天收盤；不足 1 張的用盤中零股。<b>T+2</b>（第三個交易日）錢才進交割帳戶。</li>
+          <li><b>美股（GLDM、QQQ）</b>：白天在「複委託」下預約賣單，晚上美股開盤成交；${usdMode() === "twd" ? "你用台幣扣款，元大會自動把美元換回台幣，<b>約 T+2～T+3</b> 進交割帳戶（以元大的入帳通知為準）。" : "<b>T+1</b> 美元進複委託帳戶 →「複委託 → 換匯」換成台幣 →「出金」轉回台幣交割帳戶（通常再 1–2 個工作天）。"}</li></ul></li>
       <li><b>錢都到齊後（大約 1 月第一週結束）：整筆轉到生活費帳戶。</b>開一個跟交割帳戶分開的活存或定存，把今年總額 ${wan(yearAmt)} 一次轉過去。這樣年中股市怎麼跌，都不影響今年的生活費。</li>
       <li><b>在交易紀錄記帳。</b>到「主角」頁的交易紀錄：每一筆賣出記成「賣出」，再記一筆「提領資金」${fmt(yearAmt)} 元。明年一月網頁才算得出去年真正賺多少（領出的錢會自動加回去，不會被算成虧損）。</li>
       <li><b>之後每個月（例如每月 5 號）：從生活費帳戶轉 ${fmt(m)} 元給自己。</b>可以在網銀設定每月自動轉帳，之後就不用管。</li>
@@ -1726,6 +1732,11 @@ function actualCard(cfg, cap, H) {
         <div class="row"><button type="submit">用我填的算</button><button type="button" class="btn ghost" id="yrec-clear">清除</button></div></form>
       <div class="muted small">不填的話：有交易紀錄的人，網頁每天會記一次總資產，明年一月就會自動算出去年賺多少；去年有存錢或領錢，記成交易紀錄的「存入資金」「提領資金」就會自動扣。</div></details>
     ${arHistory()}</div>`;
+}
+function firstJan(d) { const y = +d.slice(0, 4), mo = +d.slice(5, 7); return `${mo === 1 && +d.slice(8, 10) <= 7 ? y : y + 1}-01`; }   // 那天之後的第一個 1 月（1 月第一週內也算）
+function stageCal(st, a, b) {                               // 第 a～b 年對應的年月；第 a 年起（b≥99）再加上「第一次 1 月領」
+  const ym = d => d.slice(0, 7).replace("-", "/"), s0 = addMonths(st, 12 * (a - 1));
+  return b < 99 ? `（${ym(s0)}–${ym(addMonths(st, 12 * b - 1))}）` : `（${ym(s0)} 起；第一次在 ${firstJan(s0).slice(0, 4)} 年 1 月領）`;
 }
 function addMonths(d, m) { const x = new Date(d); x.setMonth(x.getMonth() + m); return x.toISOString().slice(0, 10); }
 
@@ -2073,7 +2084,8 @@ function compareCard(id) {
   const o = cmpOpt(); const yrs = (STAT.pools.find(p => p.key === MAIN_POOL) || STAT.pools.find(p => p.key === "jg") || { years: [] }).years.slice(-3).map(y => y[0]);
   const rows = CMP.filter(([k]) => o.sel.includes(k)).map(([k, n]) => { const r = cmpSeries(k, o.per); if (!r) return ""; const s = r.stats;
     const v = (o.comp ? r.pts : r.simple).at(-1).y;
-    const ys = yrs.map(Y => { const y = r.p.years.find(q => q[0] === Y); return y ? `<span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>` : "—"; }).join("<br>");
+    const ye = {}; for (const q of r.pts) ye[+String(q.x).slice(0, 4)] = q.y;
+    const ys = yrs.map(Y => { const v = ye[Y] != null && ye[Y - 1] != null ? ye[Y] / ye[Y - 1] - 1 : null; return v != null ? `<span class="${v >= 0 ? "pos" : "neg"}">${spct(v, 0)}</span>` : "—"; }).join("<br>");
     return `<tr${k === MAIN_POOL ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : ["ref_spx", "ref_khh", "ref_khh1"].includes(k) ? `<br><span class="muted small">只到 ${esc(STAT.end)}（${["ref_khh", "ref_khh1"].includes(k) ? "房價沒有每天的報價" : "沒有每天自動接"}）</span>` : '<br><span class="neg small">沒接上</span>'}${r.start > CPER[o.per] ? `<br><span class="muted small">${esc(r.start)} 才開始（之前沒有資料）</span>` : ""}${r.dead ? `<br><span class="neg small">${esc(r.dead.slice(0, 4))} 年跌掉 99.9%，當作歸零</span>` : ""}${r.under ? `<br><span class="neg small">有 ${r.under} 個月房子賣掉也還不清貸款（資不抵債，圖上畫在 0.01）</span>` : ""}</td><td class="r num">${r.dead ? '<span class="neg">歸零</span>' : pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
   const seg = (key, a, b) => `<span class="seg">${[[true, a], [false, b]].map(([val, lab]) => `<button type="button" class="${o[key] === val ? "on" : ""}" data-cmp="${key}" data-v="${val}">${lab}</button>`).join("")}</span>`;
   return `<div class="card" style="margin-top:12px" id="cmp-${id}"><h3 style="margin:0">累積獲利比較（每 1 元）</h3>
