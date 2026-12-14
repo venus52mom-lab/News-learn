@@ -2020,7 +2020,7 @@ function renderHelp() {
 
 /* ---------------- 累積獲利比較（20 年回測 ＋ 之後每天收盤自動接上） ---------------- */
 function pool(k) { return (STAT.pools || []).find(p => p.key === k); }
-const CMP = [["jk", "積電穩金進取", "--gold"], ["jg", "穩金組合", "--fg"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_631", "00631L 長抱", "--warn-fg"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"], ["ref_qqq", "那斯達克 100", "--c1"], ["ref_spx", "標普 500", "--c2"], ["ref_tqqq", "TQQQ 長抱", "--c3"], ["ref_khh", "高雄房地產（5 倍）", "--c4"]];
+const CMP = [["jk", "積電穩金進取", "--gold"], ["jg", "穩金組合", "--fg"], ["nc_B", "台美金三腳", "--us"], ["rb4", "RB-4", "--tw"], ["ref_631", "00631L 長抱", "--warn-fg"], ["ref_0050", "0050 長抱", "--pos"], ["ref_0056", "0056 長抱", "--muted"], ["ref_qqq", "那斯達克 100", "--c1"], ["ref_spx", "標普 500", "--c2"], ["ref_tqqq", "TQQQ 長抱", "--c3"], ["ref_khh", "高雄房地產（5 倍）", "--c4"], ["ref_khh1", "高雄房地產（不貸款）", "--c5"]];
 const BENCH = { ref_631: "00631L", ref_0050: "0050", ref_0056: "0056", ref_qqq: "QQQ", ref_tqqq: "TQQQ" };
 function liveDaily(k) {                     // 回測結束之後的每日價值（同一個組合的紙上模擬，或還原價）
   if (k === "jk") return B && !B.error && B.key === MAIN_KEY ? B.eq : null;
@@ -2044,7 +2044,7 @@ function cmpSeries(k, per = 20) {
   }
   // 更長的期間：2006 年以前接上模擬推估的月資料（STAT.long，2005-12＝1），再從選的那一年重新算成 1 元
   let sim = false, dead = null, start = pts[0].x, under = 0;
-  const KL = k === "ref_khh" && per > 20 && STAT.long && STAT.long.khh && STAT.long.khh[per];
+  const KL = per > 20 && STAT.long && (k === "ref_khh" ? STAT.long.khh && STAT.long.khh[per] : k === "ref_khh1" ? STAT.long.khh1 && STAT.long.khh1[per] : null);
   if (KL) {                                                  // 房地產：在那一年用 1 元自備款買進、一直抱到現在（嚴格版，含買賣成本，所以一開始約 0.65）
     const [y0, m0] = CPER[per].split("-").map(Number);
     pts = KL.map((v, i) => { const t = y0 * 12 + m0 - 1 + i; if (v <= 0) under++; return { x: `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`, y: Math.max(v, .01) }; });
@@ -2074,7 +2074,7 @@ function compareCard(id) {
   const rows = CMP.filter(([k]) => o.sel.includes(k)).map(([k, n]) => { const r = cmpSeries(k, o.per); if (!r) return ""; const s = r.stats;
     const v = (o.comp ? r.pts : r.simple).at(-1).y;
     const ys = yrs.map(Y => { const y = r.p.years.find(q => q[0] === Y); return y ? `<span class="${y[1] >= 0 ? "pos" : "neg"}">${spct(y[1], 0)}</span>` : "—"; }).join("<br>");
-    return `<tr${k === MAIN_POOL ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : ["ref_spx", "ref_khh"].includes(k) ? `<br><span class="muted small">只到 ${esc(STAT.end)}（${k === "ref_khh" ? "房價沒有每天的報價" : "沒有每天自動接"}）</span>` : '<br><span class="neg small">沒接上</span>'}${r.start > CPER[o.per] ? `<br><span class="muted small">${esc(r.start)} 才開始（之前沒有資料）</span>` : ""}${r.dead ? `<br><span class="neg small">${esc(r.dead.slice(0, 4))} 年跌掉 99.9%，當作歸零</span>` : ""}${r.under ? `<br><span class="neg small">有 ${r.under} 個月房子賣掉也還不清貸款（資不抵債，圖上畫在 0.01）</span>` : ""}</td><td class="r num">${r.dead ? '<span class="neg">歸零</span>' : pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
+    return `<tr${k === MAIN_POOL ? ' style="background:var(--chip)"' : ""}><td><b>${esc(n)}</b>${r.ext ? "" : ["ref_spx", "ref_khh", "ref_khh1"].includes(k) ? `<br><span class="muted small">只到 ${esc(STAT.end)}（${["ref_khh", "ref_khh1"].includes(k) ? "房價沒有每天的報價" : "沒有每天自動接"}）</span>` : '<br><span class="neg small">沒接上</span>'}${r.start > CPER[o.per] ? `<br><span class="muted small">${esc(r.start)} 才開始（之前沒有資料）</span>` : ""}${r.dead ? `<br><span class="neg small">${esc(r.dead.slice(0, 4))} 年跌掉 99.9%，當作歸零</span>` : ""}${r.under ? `<br><span class="neg small">有 ${r.under} 個月房子賣掉也還不清貸款（資不抵債，圖上畫在 0.01）</span>` : ""}</td><td class="r num">${r.dead ? '<span class="neg">歸零</span>' : pct(s.cagr)}</td><td class="r num">${pct(s.mdd, 0)}</td><td class="r num">${fmt(s.sharpe, 2)}</td><td class="r num">${o.comp ? fmt(v, 1) + "x" : "+" + fmt(v - 1, 1)}</td><td class="r num small">${ys}</td></tr>`; }).join("");
   const seg = (key, a, b) => `<span class="seg">${[[true, a], [false, b]].map(([val, lab]) => `<button type="button" class="${o[key] === val ? "on" : ""}" data-cmp="${key}" data-v="${val}">${lab}</button>`).join("")}</span>`;
   return `<div class="card" style="margin-top:12px" id="cmp-${id}"><h3 style="margin:0">累積獲利比較（每 1 元）</h3>
     <div class="muted small">${o.per > 20 ? `${CPER[o.per].slice(0, 4)}–2005 年是<b>模擬推估</b>、2006 年起回測，` : "2006 年起回測，"}${esc(STAT.end)} 之後每天收盤自動接上（最新 ${esc((cmpSeries(MAIN_POOL) || cmpSeries("jg") || {}).last || "")}）</div>
@@ -2095,7 +2095,8 @@ function compareCard(id) {
       <li><b>對數尺度</b>只是畫法：縱軸上同樣的高度代表同樣的百分比（1→2 倍和 10→20 倍一樣高），早期的漲跌看得清楚。<b>一般尺度</b>就是照金額畫，最近幾年會看起來特別陡。</li>
       <li>年化、最大回撤、夏普都是複利算的，不受切換影響。00631L 長抱 2014 年上市前是用 2 倍 0050 扣成本模擬的，2008 年那段回撤 91% 就是槓桿長抱的風險；0056 從 2007 年底上市才開始畫。積電穩金進取、穩金組合都用五關的正式引擎算；台美金三腳用比較簡化的算法，大約多算 1 個百分點。</li>
       <li><b>那斯達克 100、標普 500、TQQQ</b>：都是買了一直抱著、換成台幣算（含配息、扣費用）。TQQQ 2010 年上市前是用 3 倍那斯達克扣成本模擬的，2008 年那段幾乎歸零（最大跌 95%），這就是 3 倍槓桿長抱的風險。</li>
-      <li><b>高雄房地產（5 倍，嚴格版）</b>：自備 2 成、向銀行貸 8 成，房價漲跌對你的自備款是 5 倍。每 1 元自備款：房子值 5、貸款 4（<b>30 年本息平均攤還</b>，房貸利率 2006–08 年 2.7%、2009–21 年 2.0%、之後 2.4%）。加上自己住<b>省下的房租</b>（房子現值 2%／年），扣掉<b>利息</b>和<b>房屋稅、地價稅、修繕、管理費</b>（0.8%／年）；自己的房子<b>每年折舊 1%</b>（平均單價裡有很多新房子）；線上每一點都是「<b>今天賣掉、扣仲介和稅 4%、還清貸款、扣當初買房稅費 3%</b>」實際拿得到的錢，所以一開始只有約 0.65。省下來的現金不再拿去投資。房價用高雄平均每坪單價的年度資料連起來，<b>線還是比真實平滑</b>，真實的回撤會更大。</li></ul></details></div>`;
+      <li><b>高雄房地產（5 倍，嚴格版）</b>：自備 2 成、向銀行貸 8 成，房價漲跌對你的自備款是 5 倍。每 1 元自備款：房子值 5、貸款 4（<b>30 年本息平均攤還</b>，房貸利率 2006–08 年 2.7%、2009–21 年 2.0%、之後 2.4%）。加上自己住<b>省下的房租</b>（房子現值 2%／年），扣掉<b>利息</b>和<b>房屋稅、地價稅、修繕、管理費</b>（0.8%／年）；自己的房子<b>每年折舊 1%</b>（平均單價裡有很多新房子）；線上每一點都是「<b>今天賣掉、扣仲介和稅 4%、還清貸款、扣當初買房稅費 3%</b>」實際拿得到的錢，所以一開始只有約 0.65。省下來的現金不再拿去投資。房價用高雄平均每坪單價的年度資料連起來，<b>線還是比真實平滑</b>，真實的回撤會更大。</li>
+      <li><b>高雄房地產（不貸款）</b>：同一套房價和成本，但<b>全額現金買、不貸款</b>（1 倍）：每 1 元現金扣掉買房稅費 3% 後買房，一樣算省下的房租（2%／年）、扣持有成本（0.8%／年）、每年折舊 1%、今天賣掉扣 4%，所以一開始約 0.93。沒有房貸利息，也不會資不抵債，但房價漲跌不會被放大。</li></ul></details></div>`;
 }
 function drawCompare(id) {
   const o = cmpOpt();
