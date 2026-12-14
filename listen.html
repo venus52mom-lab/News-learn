@@ -160,21 +160,25 @@ $('#skipShort').checked = cfg.skipShort; $('#skipShort').onchange = e => { cfg.s
 $('#hideT').checked = cfg.hideT; $('#hideT').onchange = e => { cfg.hideT = e.target.checked; saveCfg(); showNow(); };
 
 /* ====== 新聞清單（只抓標題） ====== */
-/* 優先用能直接打開原文的來源（BBC、NPR、NHK、Bing 新聞），Google 新聞的轉址常常解不開 */
+/* 優先用能直接打開原文的來源（BBC、NPR、Yahoo!ニュース、京鄉新聞、franceinfo 等），Google 新聞的轉址常常解不開 */
 /* ====== 只抓全文免費的新聞 ====== */
 // 全文免費、沒有付費牆的來源（優先使用）
-const FT = 'https://www.francetvinfo.fr/', YNA = 'https://www.yna.co.kr/rss/';
+const FI = 'https://www.franceinfo.fr/', YJ = 'https://news.yahoo.co.jp/rss/', KH = 'https://www.khan.co.kr/rss/rssdata/', SG = 'https://www.segye.com/Articles/RSSList/';
 const FREE_FEEDS = {
   'en|us|local':[NPR(1001), 'https://www.theguardian.com/us-news/rss'], 'en|us|world':[NPR(1004)], 'en|us|fin':[NPR(1006)],
   'en|uk|local':[BBC('uk/'), 'https://www.theguardian.com/uk-news/rss'], 'en|uk|world':[BBC('world/'), 'https://www.theguardian.com/world/rss'], 'en|uk|fin':[BBC('business/')],
-  'ja|jp|local':[NHK(1)], 'ja|jp|world':[NHK(6)], 'ja|jp|fin':[NHK(5)], 'ja|jp|pol':[NHK(4)],
-  'ko|kr|local':[YNA + 'society.xml', YNA + 'news.xml'], 'ko|kr|world':[YNA + 'international.xml'], 'ko|kr|fin':[YNA + 'economy.xml'], 'ko|kr|pol':[YNA + 'politics.xml'],
-  'fr|fr|local':[FT + 'france.rss', FT + 'titres.rss'], 'fr|fr|world':[FT + 'monde.rss', 'https://www.france24.com/fr/rss'], 'fr|fr|fin':[FT + 'economie.rss'], 'fr|fr|pol':[FT + 'politique.rss']
+  // 日文：NHK 改成 NHK ONE 後要先同意受信契約畫面，抓不到全文 → 改用 Yahoo!ニュース
+  'ja|jp|local':[YJ + 'categories/domestic.xml', YJ + 'topics/domestic.xml'], 'ja|jp|world':[YJ + 'categories/world.xml', YJ + 'topics/world.xml'],
+  'ja|jp|fin':[YJ + 'categories/business.xml', YJ + 'topics/business.xml'], 'ja|jp|pol':[YJ + 'topics/top-picks.xml', YJ + 'categories/it.xml'],
+  // 韓文：京鄉新聞、世界日報（全文免費）
+  'ko|kr|local':[KH + 'total_news.xml', SG + 'segye_society.xml'], 'ko|kr|world':[SG + 'segye_international.xml'], 'ko|kr|fin':[KH + 'economy_news.xml', SG + 'segye_economy.xml'], 'ko|kr|pol':[SG + 'segye_politic.xml'],
+  // 法文：franceinfo（新網域）、France 24
+  'fr|fr|local':[FI + 'france.rss', FI + 'titres.rss'], 'fr|fr|world':[FI + 'monde.rss', 'https://www.france24.com/fr/rss'], 'fr|fr|fin':[FI + 'economie.rss'], 'fr|fr|pol':[FI + 'politique.rss']
 };
-const FREE_NAME = u => /theguardian/.test(u) ? 'The Guardian' : /yna\.co\.kr/.test(u) ? '聯合新聞 Yonhap' : /francetvinfo/.test(u) ? 'franceinfo' : /france24/.test(u) ? 'France 24' : SRC_NAME(u);
+const FREE_NAME = u => /theguardian/.test(u) ? 'The Guardian' : /yahoo\.co\.jp/.test(u) ? 'Yahoo!ニュース' : /khan\.co\.kr/.test(u) ? '경향신문' : /segye/.test(u) ? '세계일보' : /franceinfo|francetvinfo/.test(u) ? 'franceinfo' : /france24/.test(u) ? 'France 24' : SRC_NAME(u);
 // 需要付費才能看全文的網站：一律不列入
-const PAY_DOMAIN = /nytimes\.com|wsj\.com|ft\.com|bloomberg\.com|economist\.com|washingtonpost\.com|thetimes\.(co\.uk|com)|telegraph\.co\.uk|theatlantic\.com|newyorker\.com|barrons\.com|businessinsider\.com|fortune\.com|latimes\.com|bostonglobe\.com|wired\.com|theinformation\.com|newsweek\.com|thestar\.com|nikkei\.com|asahi\.com|yomiuri\.co\.jp|mainichi\.jp|sankei\.com|toyokeizai|diamond\.jp|lemonde\.fr|lefigaro\.fr|lesechos\.fr|mediapart\.fr|liberation\.fr|lexpress\.fr|lepoint\.fr|leparisien\.fr|humanite\.fr|lopinion\.fr|challenges\.fr|hankyung\.com|mk\.co\.kr|chosun\.com|joongang\.co\.kr|donga\.com/i;
-const PAY_NAME = /new york times|wall street journal|\bwsj\b|financial times|bloomberg|economist|washington post|the times|telegraph|atlantic|new yorker|barron|business insider|fortune|los angeles times|boston globe|wired|newsweek|日経|日本経済|朝日|読売|毎日新聞|産経|東洋経済|ダイヤモンド|le monde|le figaro|les echos|mediapart|libération|l'express|le point|le parisien|l'humanité|l'opinion|challenges|한국경제|매일경제|조선일보|중앙일보|동아일보/i;
+const PAY_DOMAIN = /nhk\.or\.jp|news\.web\.nhk|nytimes\.com|wsj\.com|ft\.com|bloomberg\.com|economist\.com|washingtonpost\.com|thetimes\.(co\.uk|com)|telegraph\.co\.uk|theatlantic\.com|newyorker\.com|barrons\.com|businessinsider\.com|fortune\.com|latimes\.com|bostonglobe\.com|wired\.com|theinformation\.com|newsweek\.com|thestar\.com|nikkei\.com|asahi\.com|yomiuri\.co\.jp|mainichi\.jp|sankei\.com|toyokeizai|diamond\.jp|lemonde\.fr|lefigaro\.fr|lesechos\.fr|mediapart\.fr|liberation\.fr|lexpress\.fr|lepoint\.fr|leparisien\.fr|humanite\.fr|lopinion\.fr|challenges\.fr|hankyung\.com|mk\.co\.kr|chosun\.com|joongang\.co\.kr|donga\.com/i;
+const PAY_NAME = /^nhk|new york times|wall street journal|\bwsj\b|financial times|bloomberg|economist|washington post|the times|telegraph|atlantic|new yorker|barron|business insider|fortune|los angeles times|boston globe|wired|newsweek|日経|日本経済|朝日|読売|毎日新聞|産経|東洋経済|ダイヤモンド|le monde|le figaro|les echos|mediapart|libération|l'express|le point|le parisien|l'humanité|l'opinion|challenges|한국경제|매일경제|조선일보|중앙일보|동아일보/i;
 const isPaid = x => PAY_DOMAIN.test(x.link || '') || PAY_NAME.test(x.source || '');
 async function feedFor(lang, rk, cat){
   const R = regionOf(lang, rk), cc = R.cc.toUpperCase();
@@ -217,10 +221,19 @@ const key = x => today + '|' + x.link;
 const CJK = l => l === 'ja' || l === 'ko';
 function mins(a){ const t = a.paras.join(' '); const m = a.lang === 'ja' ? t.length / 330 : a.lang === 'ko' ? t.replace(/\s/g, '').length / 300 : t.split(/\s+/).length / 155; return Math.max(1, Math.round(m / (cfg.rate || 1))); }
 const JUNK = /^(read more|related|advertisement|sign up|subscribe|follow us|share this|image (source|caption)|getty images|copyright|©|watch:|listen:|この記事|関連記事|기자|무단전재|lire aussi|à lire aussi|publicité)/i;
+/* Yahoo!ニュースの「ピックアップ」頁は要約だけ → 中にある本文記事へ移動して取る */
+async function fullFrom(link){
+  if(/news\.yahoo\.co\.jp\/pickup\//.test(link)){
+    const html = await proxyText(link, t => /news\.yahoo\.co\.jp\/articles\//.test(t));
+    const m = html.match(/https:\/\/news\.yahoo\.co\.jp\/articles\/[0-9a-f]+/);
+    if(m) link = m[0];
+  }
+  return fetchArticle(link);
+}
 function getArticle(i){
   const x = items[i]; if(!x) return Promise.reject();
   if(art[x.link]?.p) return art[x.link].p;
-  const p = fetchArticle(x.link).then(a => {
+  const p = fullFrom(x.link).then(a => {
     const paras = a.paras.map(t => t.normalize('NFKC')).filter(t => !JUNK.test(t) && !/[@]\w+\.\w+/.test(t));
     const len = paras.join('').length;
     if(len < (CJK(x.lang) ? 300 : 900)) throw new Error('short');   // 只有摘要，多半是付費牆，跳過
