@@ -61,6 +61,15 @@
     <label class="opt"><input type="checkbox" id="skipShort"> 連續播放時跳過 2 分鐘以下的短新聞</label>
     <label class="opt"><input type="checkbox" id="hideT"> 播放時隱藏標題（純用耳朵抓重點）</label>
     <label class="opt"><input type="checkbox" id="readQ"> 考題用唸的（一題一題唸出題目和四個選項，選完再唸下一題）</label>
+    <div id="gBox" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+      <div style="font-size:14.5px;color:var(--ink)">🔑 固定新聞來源：The Guardian 官方免費金鑰 <span id="gState"></span></div>
+      <div class="note" style="margin-top:6px">設定後，英文新聞（以及翻成日、韓、法文的新聞）一律直接向 The Guardian 官方拿全文，不再經過不穩定的轉接站，也不抓 BBC、NPR。只要做一次：<br>
+        1. 用瀏覽器打開 open-platform.theguardian.com/access<br>
+        2. 按「Register for a developer key」，填名字、Email，用途寫 personal language learning<br>
+        3. 到 Email 收信，把金鑰（一串英數字）貼到下面，按「儲存並測試」</div>
+      <div class="opt"><input id="gKey" type="text" autocomplete="off" placeholder="貼上 Guardian 金鑰" style="flex:1;min-width:0;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 10px"><button class="btn solid" id="gSave">儲存並測試</button></div>
+      <div class="note" id="gMsg"></div>
+    </div>
     <details class="opt" id="pxBox" style="display:block;margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
       <summary style="cursor:pointer;font-size:14.5px;color:var(--ink)">🔧 一直抓不到全文？設定自己的轉接站（免費） <span id="pxState"></span></summary>
       <div class="note" style="margin-top:8px">免費的公用轉接站常被擋，用你自己的 Cloudflare 轉接站最穩。只要做一次：<br>
@@ -138,6 +147,17 @@ proxyText = function(url, check = () => true){
     return publicProxyText(url, check);
   })();
 };
+function gState(){ $('#gState').textContent = cfg.gkey ? '✅ 已設定' : '（還沒設定）'; }
+$('#gKey').value = cfg.gkey || ''; gState();
+$('#gSave').onclick = async () => {
+  const k = $('#gKey').value.trim();
+  if(!k){ cfg.gkey = ''; saveCfg(); gState(); $('#gMsg').textContent = '已清除。'; loadList(); return; }
+  $('#gMsg').textContent = '測試中…';
+  try{ const j = await timeout(fetch(`https://content.guardianapis.com/search?page-size=1&api-key=${encodeURIComponent(k)}`).then(r => r.json()), 12000);
+    if(j.response?.status !== 'ok') throw new Error(j.response?.message || j.message || '金鑰不對');
+    cfg.gkey = k; saveCfg(); gState(); $('#gMsg').textContent = '✅ 成功！之後新聞固定從 The Guardian 拿全文。'; loadList();
+  }catch(e){ $('#gMsg').textContent = '❌ 測試失敗：' + (e.message || e) + '。請確認金鑰完整貼上（收信後可能要等幾分鐘才生效）。'; }
+};
 function pxState(){ $('#pxState').textContent = cfg.proxy ? '✅ 已設定' : ''; }
 $('#pxUrl').value = cfg.proxy || ''; pxState();
 $('#pxCopy').onclick = async () => { try{ await navigator.clipboard.writeText($('#pxCode').textContent); $('#pxCopy').textContent = '✅ 已複製'; }catch(e){ const r = document.createRange(); r.selectNodeContents($('#pxCode')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $('#pxCopy').textContent = '已選取，請按拷貝'; } };
@@ -207,6 +227,7 @@ async function loadList(){
   $('#list').innerHTML = ''; $('#log').textContent = '📡 抓取今日頭條…'; $('#sum').textContent = '';
   $('#nowp').classList.add('hidden'); $('#quiz').classList.add('hidden'); $('#dock').classList.add('hidden');
   const L = LANGS[cfg.lang];
+  if(cfg.gkey && (cfg.lang === 'en' || cfg.src[cfg.lang] === 'trans')) return loadGuardian(my);
   if(cfg.lang !== 'en' && cfg.src[cfg.lang] === 'trans') return loadTransList(my);
   const lists = await Promise.all(L.feeds.map(async ([lang, rk, cat]) => {
     try{ const r = regionOf(lang, rk); return (await feedFor(lang, rk, cat)).map(x => ({...x, lang, rk, cat, tts:r.tts, flag:r.flag})); }catch(e){ return []; }
@@ -216,12 +237,37 @@ async function loadList(){
   for(let k = 0; k < 20 && items.length < 20; k++) for(const l of lists){ const x = l[k]; if(x && x.link && !seen.has(x.title)){ seen.add(x.title); items.push(x); } }
   items = items.slice(0, 20);
   if(!items.length){ $('#log').textContent = '抓不到新聞，請檢查網路後重新整理。'; return; }
-  $('#log').textContent = hlMode() ? '按 ▶ 連續唸今日標題，或點任何一則從那裡開始（不抓全文、不考題）。' : '點任何一則開始收聽。';
+  if(cfg.lang === 'en' && !cfg.gkey) $('#log').textContent = '⚠️ 目前英文全文要經過不穩定的轉接站，常常抓不到。請到上面設定「Guardian 免費金鑰」，設定後就固定穩定。'; else $('#log').textContent = hlMode() ? '按 ▶ 連續唸今日標題，或點任何一則從那裡開始（不抓全文、不考題）。' : '點任何一則開始收聽。';
   renderList();
 }
 /* ====== 英文真實新聞 → 翻成日文／韓文（免費 Google 翻譯，不用 AI） ====== */
 const TRANS_FEEDS = [[BBC('world/asia/'), 'BBC', 'world'], [BBC('world/'), 'BBC', 'world'], [NPR(1004), 'NPR', 'world'], ['https://www.theguardian.com/world/rss', 'The Guardian', 'world'], [BBC('business/'), 'BBC', 'fin'], [BBC('technology/'), 'BBC', 'tech'], [NPR(1006), 'NPR', 'fin']];
 const LOCAL_KW = {ja:/japan|japanese|tokyo|osaka|takaichi|kishida|ishiba|nikkei|yen\b/i, ko:/korea|korean|seoul|pyongyang|busan|samsung|hyundai|kim jong/i, fr:/france|french|paris|macron|marseille/i};
+/* ====== The Guardian 官方 API：固定來源、全文免費、不用轉接站 ====== */
+const G_SETS = {
+  en:[['us-news', null, 'local', '🇺🇸'], ['uk-news', null, 'local', '🇬🇧'], ['world', null, 'world', '🌐'], ['business', null, 'fin', '🌐'], ['technology', null, 'tech', '🌐']],
+  ja:[[null, 'world/japan', 'local', '🇯🇵'], [null, 'world/asia-pacific', 'world', '🌏'], ['world', null, 'world', '🌐'], ['business', null, 'fin', '🌐']],
+  ko:[[null, 'world/south-korea', 'local', '🇰🇷'], [null, 'world/north-korea', 'local', '🇰🇵'], [null, 'world/asia-pacific', 'world', '🌏'], ['world', null, 'world', '🌐'], ['business', null, 'fin', '🌐']],
+  fr:[[null, 'world/france', 'local', '🇫🇷'], [null, 'world/europe-news', 'world', '🇪🇺'], ['world', null, 'world', '🌐'], ['business', null, 'fin', '🌐']]
+};
+const gUrl = (sec, tag, n) => `https://content.guardianapis.com/search?type=article&order-by=newest&page-size=${n}&show-fields=body&${sec ? 'section=' + sec : 'tag=' + encodeURIComponent(tag)}&api-key=${encodeURIComponent(cfg.gkey)}`;
+function gParas(html){ const d = new DOMParser().parseFromString(html || '', 'text/html'); return [...d.querySelectorAll('p')].map(p => p.textContent.replace(/\s+/g, ' ').trim()).filter(t => t.length > 25); }
+async function loadGuardian(my){
+  const tl = cfg.lang, r = regionOf(tl, Object.keys(allLangs()[tl].regions)[0]), en = tl === 'en';
+  const lists = await Promise.all(G_SETS[tl].map(async ([sec, tag, cat, flag]) => {
+    try{ const j = await timeout(fetch(gUrl(sec, tag, 10)).then(x => x.json()), 12000);
+      return (j.response?.results || []).map(a => ({title:a.webTitle, link:a.webUrl, source:'The Guardian', cat, flag, gParas:gParas(a.fields?.body)})).filter(x => x.gParas.join('').length >= 900);
+    }catch(e){ return []; }
+  }));
+  if(my !== run) return;
+  const seen = new Set(), all = [];
+  for(let k = 0; k < 10; k++) for(const l of lists){ const x = l[k]; if(x && !seen.has(x.link)){ seen.add(x.link); all.push(x); } }
+  items = all.slice(0, 20).map(x => en ? {...x, lang:'en', tts: x.flag === '🇬🇧' ? 'en-GB' : 'en-US'} : {...x, lang:tl, srcLang:'en', trans:true, tts:r.tts});
+  if(!items.length){ $('#log').textContent = 'Guardian 沒有回應：請確認金鑰正確，或稍後再試（免費金鑰每天 500 次）。'; return; }
+  $('#log').textContent = en ? '點任何一則開始收聽（The Guardian 全文）。' : `點任何一則開始收聽（The Guardian 真實新聞全文，翻成${TLNAME[tl]}朗讀）。`;
+  renderList();
+  if(!en) pool(items.map(x => async () => { try{ x.titleT = (await translate(x.title, 'en', tl)).t; if(my === run) renderList(); }catch(e){} }), 4);
+}
 async function loadTransList(my){
   const tl = cfg.lang, r = regionOf(tl, Object.keys(allLangs()[tl].regions)[0]);
   const lists = await Promise.all(TRANS_FEEDS.map(([u, name, cat]) => timeout(fetchFeed(u), 12000).then(it => cleanItems(it, name).map(x => ({...x, source:name, cat}))).catch(() => [])));
@@ -270,7 +316,7 @@ async function fullFrom(link){
 function getArticle(i){
   const x = items[i]; if(!x) return Promise.reject();
   if(art[x.link]?.p) return art[x.link].p;
-  const p = fullFrom(x.link).then(a => {
+  const p = (x.gParas ? Promise.resolve({paras:x.gParas}) : fullFrom(x.link)).then(a => {
     const paras = a.paras.map(t => t.normalize('NFKC')).filter(t => !JUNK.test(t) && !/[@]\w+\.\w+/.test(t));
     const len = paras.join('').length;
     if(len < (CJK(x.srcLang || x.lang) ? 300 : 900)) throw new Error('short');   // 只有摘要，多半是付費牆，跳過
