@@ -11,31 +11,91 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&family=Noto+Sans+TC:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css?v=12">
 <style>
-.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.chips button{border:1px solid var(--line);background:var(--bg);color:var(--soft);border-radius:999px;padding:7px 14px;font-size:14.5px;cursor:pointer;min-height:40px}
-.chips button.on{background:var(--c);border-color:var(--c);color:#fff}
-.opt{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--soft);margin-top:10px;flex-wrap:wrap}
-.opt select{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:5px 8px;font-size:14px}
-.it{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 4px;border-top:1px solid var(--line);cursor:pointer}
-.it .n{font:700 19px "Noto Serif TC",serif;color:var(--mute);text-align:center}
-.it.cur{background:var(--cbg);border-radius:10px}.it.cur .n{color:var(--c)}
-.it .t{font-size:15.5px;line-height:1.45;color:var(--ink)}
-.it small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
-.it .sc{font-size:13px;color:var(--c);white-space:nowrap}
-#nowp .big{font:700 20px/1.35 "Noto Serif TC",serif;margin:4px 0 10px}
-.bar2{display:flex;gap:3px;margin:8px 0}.bar2 b{flex:1;height:5px;border-radius:3px;background:var(--line)}.bar2 b.d{background:var(--mute)}.bar2 b.c{background:var(--c)}
-#tx p{font-size:15.5px;line-height:1.7;margin:0 0 8px;color:var(--soft)}#tx p.on{color:var(--ink);background:var(--cbg);border-radius:6px}
-.qq{margin:16px 0 6px}
-.qq .k{font-size:12.5px;color:var(--c);font-weight:500}
-.qq h3{font-size:16px;font-weight:500;margin:4px 0 8px;line-height:1.5}
-.qq .s{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:15.5px;line-height:1.6;margin-bottom:8px}
-.ch{display:block;width:100%;text-align:left;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;margin:6px 0;font-size:15px;line-height:1.5;cursor:pointer}
-.ch.pick{border-color:var(--c)}.ch.r{border-color:#2e8b57;background:color-mix(in srgb,#2e8b57 12%,var(--bg))}.ch.w{border-color:#c0392b;background:color-mix(in srgb,#c0392b 10%,var(--bg))}
-.ev{font-size:13.5px;color:var(--soft);margin-top:6px;line-height:1.6}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.row .btn{padding:9px 14px}
-#score{font:700 20px "Noto Serif TC",serif;color:var(--c)}
+:root{--acc:#4f6f7f;--acc2:#3f5d6c;--acc-bg:#e7eef0;--acc-ink:#fff;--ok:#4f8262;--ok-bg:#e6f0e8;--bad:#a9605a;--bad-bg:#f5e8e5;--sh:0 1px 2px rgba(60,50,30,.05),0 6px 18px rgba(60,50,30,.06)}
+:root[data-theme=dark]{--acc:#8fb0be;--acc2:#a5c3cf;--acc-bg:#25313a;--acc-ink:#14191c;--ok:#8cbf9c;--ok-bg:#1f2c24;--bad:#d9938b;--bad-bg:#30221f;--sh:0 1px 2px rgba(0,0,0,.3),0 8px 22px rgba(0,0,0,.25)}
+@media (prefers-color-scheme:dark){:root[data-theme=auto]{--acc:#8fb0be;--acc2:#a5c3cf;--acc-bg:#25313a;--acc-ink:#14191c;--ok:#8cbf9c;--ok-bg:#1f2c24;--bad:#d9938b;--bad-bg:#30221f;--sh:0 1px 2px rgba(0,0,0,.3),0 8px 22px rgba(0,0,0,.25)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+main button{font-family:inherit;-webkit-tap-highlight-color:transparent}
+main button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.card{background:var(--paper);border:1px solid var(--line);border-left:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:var(--sh)}
+.lbl{font-size:12.5px;color:var(--mute);letter-spacing:.02em;margin:18px 0 8px}
+.lbl:first-child{margin-top:0}
+/* 正在播放 */
+#hero{background:linear-gradient(165deg,var(--acc-bg),var(--paper) 72%);padding:18px 18px 16px}
+#nmeta{font-size:12.5px;color:var(--acc);font-weight:500;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#nmeta .pill{background:var(--paper);border:1px solid var(--line);border-radius:99px;padding:2px 9px;color:var(--soft);font-weight:400}
+#ntitle{font:700 20px/1.4 "Noto Serif TC",serif;margin:10px 0 14px;color:var(--ink);min-height:1.4em}
+.bar2{display:flex;gap:3px;margin:0 0 16px;min-height:4px}.bar2 b{flex:1;height:4px;border-radius:2px;background:color-mix(in srgb,var(--acc) 18%,transparent);transition:background .3s}.bar2 b.d{background:color-mix(in srgb,var(--acc) 55%,transparent)}.bar2 b.c{background:var(--acc)}
+.ctl{display:flex;align-items:center;justify-content:center;gap:18px}
+.rb{width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--paper);color:var(--ink);display:grid;place-items:center;cursor:pointer;transition:transform .12s,background .2s}
+.rb:active{transform:scale(.94)}
+.rb.big{width:64px;height:64px;border:none;background:var(--acc);color:var(--acc-ink);box-shadow:0 6px 16px color-mix(in srgb,var(--acc) 35%,transparent)}
+.rb svg{width:20px;height:20px;fill:currentColor}.rb.big svg{width:24px;height:24px}
+.sub{display:flex;justify-content:center;gap:8px;margin-top:14px}
+.tbtn{border:1px solid var(--line);background:var(--paper);color:var(--soft);border-radius:99px;padding:7px 14px;font-size:13.5px;cursor:pointer;min-height:36px}
+#tx{margin-top:14px;max-height:340px;overflow:auto;border-top:1px solid var(--line);padding-top:10px}
+#tx p{font-size:15.5px;line-height:1.75;margin:0 0 6px;padding:4px 8px;color:var(--soft);border-radius:8px;cursor:pointer}#tx p.on{color:var(--ink);background:var(--acc-bg)}
+/* 設定 */
+.langs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.langs button{border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:10px 4px 9px;cursor:pointer;display:grid;justify-items:center;gap:5px;color:var(--soft);font-size:12.5px;transition:all .2s}
+.langs b{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font:600 12.5px system-ui,sans-serif;letter-spacing:.03em;background:var(--lc);opacity:.85}
+.langs button.on{border-color:var(--acc);background:var(--acc-bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--acc)}.langs button.on b{opacity:1}
+.seg{display:flex;background:color-mix(in srgb,var(--line) 70%,transparent);border-radius:12px;padding:3px;gap:2px}
+.seg button{flex:1;border:none;background:transparent;color:var(--soft);border-radius:9px;padding:8px 4px;font-size:14px;cursor:pointer;min-height:38px;transition:all .2s;white-space:nowrap}
+.seg button.on{background:var(--paper);color:var(--ink);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:420px){.two{grid-template-columns:1fr;gap:0}}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:14.5px;color:var(--ink);cursor:pointer}
+.sw:first-of-type{margin-top:14px}
+.sw input{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;transition:background .2s;margin:0}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s}
+.sw input:checked{background:var(--acc)}.sw input:checked::after{transform:translateX(18px)}
+details.card summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:500}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);transition:transform .2s;margin-right:4px}
+details[open].card summary::after{transform:rotate(-135deg)}
+details.card summary small{color:var(--mute);font-weight:400;font-size:12.5px;margin-left:8px}
+/* 清單 */
+.lh{display:flex;justify-content:space-between;align-items:baseline;margin:22px 2px 10px}
+.lh h2{font:700 18px "Noto Serif TC",serif;margin:0}
+.lh small{color:var(--mute);font-size:12.5px}
+.it{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:13px 14px;margin-bottom:8px;background:var(--paper);border:1px solid var(--line);border-radius:14px;cursor:pointer;transition:border-color .2s,transform .12s}
+.it:active{transform:scale(.99)}
+.it .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--bg);color:var(--mute);font-size:13px;font-weight:500}
+.it.cur{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}.it.cur .n{background:var(--acc);color:var(--acc-ink)}
+.it .t{font-size:15px;line-height:1.45;color:var(--ink)}
+.it small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+.it .sc{font-size:12.5px;font-weight:500;color:var(--ok);background:var(--ok-bg);border-radius:99px;padding:2px 9px;white-space:nowrap}
+.it .sc:empty{display:none}
+/* 考題 */
+#quiz{padding:18px}
+.qh{font:700 18px "Noto Serif TC",serif;margin:2px 0 2px}
+.qt{font-size:13.5px;color:var(--soft);line-height:1.5}
+.qq{margin:20px 0 4px;padding-top:16px;border-top:1px solid var(--line)}
+.qq .k{display:inline-block;font-size:12px;font-weight:500;border-radius:99px;padding:2px 9px;background:var(--acc-bg);color:var(--acc)}
+.qq .k.d{background:color-mix(in srgb,var(--fin) 15%,transparent);color:var(--fin)}
+.qq h3{font-size:16px;font-weight:500;margin:8px 0 10px;line-height:1.5}
+.qq .s{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:15.5px;line-height:1.65;margin-bottom:10px;color:var(--ink)}
+.ch{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;padding:11px 12px;margin:7px 0;font-size:15px;line-height:1.55;cursor:pointer;transition:all .15s}
+.ch i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:var(--paper);font-size:12.5px;color:var(--soft)}
+.ch.pick{border-color:var(--acc);background:var(--acc-bg)}.ch.pick i{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.ch.r{border-color:var(--ok);background:var(--ok-bg)}.ch.r i{background:var(--ok);border-color:var(--ok);color:#fff}
+.ch.w{border-color:var(--bad);background:var(--bad-bg)}.ch.w i{background:var(--bad);border-color:var(--bad);color:#fff}
+.ev{font-size:13.5px;color:var(--soft);margin-top:8px;line-height:1.65;padding:9px 12px;border-left:3px solid var(--line)}
+.res{display:flex;align-items:center;gap:12px;margin-top:18px;padding:12px 14px;border-radius:12px;background:var(--acc-bg)}
+.res b{font:700 26px "Noto Serif TC",serif;color:var(--acc)}.res span{font-size:13.5px;color:var(--soft)}
+.acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
+.pbtn{border:none;background:var(--acc);color:var(--acc-ink);border-radius:12px;padding:13px;font-size:15px;font-weight:500;cursor:pointer;min-height:46px}
+.gbtn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:12px;padding:13px;font-size:15px;cursor:pointer;min-height:46px}
+/* 底部播放列 */
+.dock{padding-top:0;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);background:color-mix(in srgb,var(--paper) 92%,transparent)}
+#dprog{height:3px;margin:0 -16px 10px;background:color-mix(in srgb,var(--acc) 15%,transparent)}#dprog i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+.dock .wrap{gap:8px}
+.dock .db{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;padding:0;color:var(--soft)}
+.dock .db svg{width:18px;height:18px;fill:currentColor}
+.dock .pp{width:44px;height:44px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center;padding:0}
+.dock .pp svg{width:18px;height:18px;fill:currentColor}
+.dock .now-t{font-size:13.5px;color:var(--ink)}
 </style>
 </head>
 <body data-tone="world">
@@ -47,38 +107,46 @@
   <div id="pnav" style="padding-bottom:10px"></div>
 </div></header>
 
-<main class="wrap" style="padding-bottom:140px">
-  <div class="panel">
-    <div class="sec-t" style="margin-top:0">🌐 語言</div>
-    <div class="chips" id="langs"></div>
-    <div class="sec-t">🎧 播放方式</div>
-    <div class="chips" id="modes"><button data-v="quiz">每則聽完就考題</button><button data-v="cont">連續播放（不考題）</button></div>
-    <div class="opt">每則考 <select id="qn"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select> 題
-      　語速 <select id="rate"><option value="0.8">0.8x</option><option value="0.9">0.9x</option><option value="1">1x</option><option value="1.15">1.15x</option><option value="1.3">1.3x</option></select></div>
-    <label class="opt"><input type="checkbox" id="skipShort"> 連續播放時跳過 2 分鐘以下的短新聞</label>
-    <label class="opt"><input type="checkbox" id="hideT"> 播放時隱藏標題（純用耳朵抓重點）</label>
-    <div class="note">打開時只抓標題清單；聽到哪一則，才去抓那一則的全文（順便預先抓下一則），不會一次抓一大堆。題目由程式自動從原文挑出重點句、數字、人名地名來出，不用 AI。</div>
-  </div>
-
-  <div class="panel hidden" id="nowp">
-    <div id="nmeta" style="font-size:13px;color:var(--mute)"></div>
-    <div class="big" id="ntitle"></div>
+<main class="wrap" style="padding-top:14px;padding-bottom:150px">
+  <section class="card" id="hero">
+    <div id="nmeta"><span>今日聽力</span></div>
+    <div id="ntitle">選一則新聞，開始今天的聽力練習</div>
     <div class="bar2" id="bar"></div>
-    <div class="row"><button class="btn" id="txBtn">📄 顯示原文</button></div>
-    <div id="tx" class="hidden" style="margin-top:10px"></div>
-  </div>
+    <div class="ctl">
+      <button class="rb" id="cPrev" aria-label="上一則"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="rb big" id="cPP" aria-label="播放"><svg viewBox="0 0 24 24"><path d="M7 4.5v15L20 12z"/></svg></button>
+      <button class="rb" id="cNext" aria-label="下一則"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    </div>
+    <div class="sub"><button class="tbtn" id="txBtn">顯示原文</button></div>
+    <div id="tx" class="hidden"></div>
+  </section>
 
-  <div class="panel hidden" id="quiz"></div>
+  <section class="card hidden" id="quiz"></section>
 
-  <div class="sec-t">📰 今日新聞 <small id="sum" style="color:var(--mute);font-weight:400"></small></div>
+  <details class="card" id="setBox">
+    <summary><span>設定<small id="setSum"></small></span></summary>
+    <div class="lbl" style="margin-top:14px">語言</div>
+    <div class="langs" id="langs"></div>
+    <div class="lbl">播放方式</div>
+    <div class="seg" id="modes"><button data-v="quiz">每則聽完考題</button><button data-v="cont">連續播放</button></div>
+    <div class="two">
+      <div><div class="lbl">每則題數</div><div class="seg" id="qn"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div></div>
+      <div><div class="lbl">語速</div><div class="seg" id="rate"><button data-v="0.8">0.8</button><button data-v="0.9">0.9</button><button data-v="1">1</button><button data-v="1.15">1.15</button><button data-v="1.3">1.3</button></div></div>
+    </div>
+    <label class="sw">連續播放時跳過 2 分鐘以下的短新聞<input type="checkbox" id="skipShort"></label>
+    <label class="sw">播放時隱藏標題，純靠耳朵抓重點<input type="checkbox" id="hideT"></label>
+    <div class="note" style="margin-bottom:0">打開時只抓標題；聽到哪一則才抓那一則的全文。題目由程式從原文挑出重點句、數字、人名地名自動出題，不用 AI。</div>
+  </details>
+
+  <div class="lh"><h2>今日新聞</h2><small id="sum"></small></div>
   <div id="log" class="note">載入中…</div>
   <div id="list"></div>
 </main>
 
-<div class="dock hidden" id="dock"><div class="wrap">
-  <button id="prev">⏮</button>
-  <button class="pp" id="pp">▶</button>
-  <button id="next">⏭</button>
+<div class="dock hidden" id="dock"><div id="dprog"><i></i></div><div class="wrap">
+  <button class="db" id="prev" aria-label="上一則"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+  <button class="pp" id="pp" aria-label="播放"><svg viewBox="0 0 24 24"><path d="M7 4.5v15L20 12z"/></svg></button>
+  <button class="db" id="next" aria-label="下一則"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
   <div class="now-t" id="now">—</div>
 </div></div>
 
@@ -86,10 +154,10 @@
 <script>
 /* ====== 設定 ====== */
 const LANGS = {
-  en:{label:'🇺🇸🇬🇧 English（美・英）', feeds:[['en','us','local'],['en','uk','local'],['en','us','world'],['en','uk','world'],['en','us','fin'],['en','uk','fin']]},
-  ja:{label:'🇯🇵 日本語', feeds:[['ja','jp','local'],['ja','jp','world'],['ja','jp','fin'],['ja','jp','pol']]},
-  ko:{label:'🇰🇷 한국어', feeds:[['ko','kr','local'],['ko','kr','world'],['ko','kr','fin'],['ko','kr','pol']]},
-  fr:{label:'🇫🇷 Français', feeds:[['fr','fr','local'],['fr','fr','world'],['fr','fr','fin'],['fr','fr','pol']]}
+  en:{code:'EN', name:'English', sub:'美・英', feeds:[['en','us','local'],['en','uk','local'],['en','us','world'],['en','uk','world'],['en','us','fin'],['en','uk','fin']]},
+  ja:{code:'JA', name:'日本語', sub:'日本', feeds:[['ja','jp','local'],['ja','jp','world'],['ja','jp','fin'],['ja','jp','pol']]},
+  ko:{code:'KO', name:'한국어', sub:'韓國', feeds:[['ko','kr','local'],['ko','kr','world'],['ko','kr','fin'],['ko','kr','pol']]},
+  fr:{code:'FR', name:'Français', sub:'法國', feeds:[['fr','fr','local'],['fr','fr','world'],['fr','fr','fin'],['fr','fr','pol']]}
 };
 let cfg = {lang:'en', mode:'quiz', qn:3, rate:1, skipShort:true, hideT:false, ...store.get('nl_listen', {})};
 const saveCfg = () => store.set('nl_listen', cfg);
@@ -97,11 +165,13 @@ let scores = store.get('nl_listen_scores', {});
 let items = [], cur = -1, art = {}, run = 0;
 
 function chips(id, val, cb){ const el = $(id); [...el.children].forEach(b => { b.classList.toggle('on', b.dataset.v === val); b.onclick = () => { [...el.children].forEach(x => x.classList.toggle('on', x === b)); cb(b.dataset.v); }; }); }
-$('#langs').innerHTML = Object.entries(LANGS).map(([k, l]) => `<button data-v="${k}">${l.label}</button>`).join('');
-chips('#langs', cfg.lang, v => { cfg.lang = v; saveCfg(); player.stop(); loadList(); });
-chips('#modes', cfg.mode, v => { cfg.mode = v; saveCfg(); });
-$('#qn').value = String(cfg.qn); $('#qn').onchange = e => { cfg.qn = +e.target.value; saveCfg(); };
-$('#rate').value = String(cfg.rate); $('#rate').onchange = e => { cfg.rate = +e.target.value; saveCfg(); player.setRate(cfg.rate); };
+$('#langs').innerHTML = Object.entries(LANGS).map(([k, l]) => `<button data-v="${k}" style="--lc:var(--${k})"><b>${l.code}</b>${l.name}</button>`).join('');
+const setSum = () => { $('#setSum').textContent = `${LANGS[cfg.lang].name}・${cfg.mode === 'quiz' ? `每則 ${cfg.qn} 題` : '連續播放'}・${cfg.rate}x`; }; 
+chips('#langs', cfg.lang, v => { cfg.lang = v; saveCfg(); setSum(); player.stop(); loadList(); });
+chips('#modes', cfg.mode, v => { cfg.mode = v; saveCfg(); setSum(); });
+chips('#qn', String(cfg.qn), v => { cfg.qn = +v; saveCfg(); setSum(); });
+chips('#rate', String(cfg.rate), v => { cfg.rate = +v; saveCfg(); setSum(); player.setRate(cfg.rate); });
+setSum(); try{ if(!store.get('nl_listen', null)) $('#setBox').open = true; }catch(e){}
 $('#skipShort').checked = cfg.skipShort; $('#skipShort').onchange = e => { cfg.skipShort = e.target.checked; saveCfg(); };
 $('#hideT').checked = cfg.hideT; $('#hideT').onchange = e => { cfg.hideT = e.target.checked; saveCfg(); showNow(); };
 
@@ -109,7 +179,8 @@ $('#hideT').checked = cfg.hideT; $('#hideT').onchange = e => { cfg.hideT = e.tar
 async function loadList(){
   const my = ++run; items = []; cur = -1; art = {};
   $('#list').innerHTML = ''; $('#log').textContent = '📡 抓取今日頭條…'; $('#sum').textContent = '';
-  $('#nowp').classList.add('hidden'); $('#quiz').classList.add('hidden'); $('#dock').classList.add('hidden');
+  $('#quiz').classList.add('hidden'); $('#dock').classList.add('hidden'); $('#bar').innerHTML = ''; $('#tx').innerHTML = '';
+  $('#nmeta').innerHTML = `<span>${esc(LANGS[cfg.lang].name)}</span>`; $('#ntitle').textContent = '選一則新聞，開始今天的聽力練習';
   const L = LANGS[cfg.lang];
   const lists = await Promise.all(L.feeds.map(async ([lang, rk, cat]) => {
     try{ const r = regionOf(lang, rk); return (await loadFeed(lang, rk, cat)).map(x => ({...x, lang, rk, cat, tts:r.tts, flag:r.flag})); }catch(e){ return []; }
@@ -151,19 +222,20 @@ function getArticle(i){
 /* ====== 播放 ====== */
 let story = null;
 const player = new Player((i, playing) => {
-  $('#pp').textContent = playing ? '❚❚' : '▶';
+  const ic = playing ? '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4.5v15L20 12z"/></svg>';
+  $('#pp').innerHTML = ic; $('#cPP').innerHTML = ic;
   if(i < 0){ storyDone(); return; }
   markPara(i);
 });
 function markPara(i){
-  [...$('#bar').children].forEach((b, j) => b.className = j < i ? 'd' : j === i ? 'c' : '');
+  const bs = [...$('#bar').children]; bs.forEach((b, j) => b.className = j < i ? 'd' : j === i ? 'c' : '');
+  $('#dprog i').style.width = bs.length ? Math.min(100, Math.max(0, i) / bs.length * 100) + '%' : '0';
   [...$('#tx').children].forEach((p, j) => p.classList.toggle('on', j === i));
 }
 function showNow(){
   if(cur < 0) return; const x = items[cur], a = art[x.link];
-  $('#nowp').classList.remove('hidden');
-  $('#nmeta').textContent = `第 ${cur + 1} / ${items.length} 則・${x.source || ''}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}`;
-  $('#ntitle').textContent = cfg.hideT && !story?.quizDone ? '🎧（標題已隱藏，聽完再揭曉）' : x.title;
+  $('#nmeta').innerHTML = `<span>第 ${cur + 1} / ${items.length} 則</span>${x.source ? `<span class="pill">${esc(x.source)}</span>` : ''}${a?.paras ? `<span class="pill">約 ${mins(a)} 分鐘</span>` : ''}`;
+  $('#ntitle').textContent = cfg.hideT && !story?.quizDone ? '標題已隱藏，聽完再揭曉' : x.title;
   $('#now').textContent = `${cur + 1}. ` + (cfg.hideT ? (x.source || '新聞') : x.title);
 }
 async function playStory(i, manual){
@@ -195,7 +267,8 @@ function storyDone(){
 $('#pp').onclick = () => { if(!player.items.length){ if(items.length){ player.unlock(); playStory(Math.max(0, cur), true); } return; } player.audio.src || player.useDevice ? player.toggle() : player.play(player.i); };
 $('#prev').onclick = () => { player.unlock(); playStory(Math.max(0, cur - 1), true); };
 $('#next').onclick = () => { player.unlock(); playStory(cur + 1, true); };
-$('#txBtn').onclick = () => { const h = $('#tx').classList.toggle('hidden'); $('#txBtn').textContent = h ? '📄 顯示原文' : '📄 隱藏原文'; };
+$('#txBtn').onclick = () => { const h = $('#tx').classList.toggle('hidden'); $('#txBtn').textContent = h ? '顯示原文' : '隱藏原文'; };
+$('#cPP').onclick = () => $('#pp').onclick(); $('#cPrev').onclick = () => $('#prev').onclick(); $('#cNext').onclick = () => $('#next').onclick();
 $('#tx').addEventListener('click', e => { const p = e.target.closest('p'); if(p) player.jump([...$('#tx').children].indexOf(p)); });
 
 /* ====== 自動出題（不用 AI，用規則） ====== */
@@ -302,23 +375,23 @@ function showQuiz(){
   const x = items[cur], a = story.a;
   const qs = makeQuiz(a, x, cfg.qn); story.quizDone = true; showNow();
   const box = $('#quiz'); box.classList.remove('hidden');
-  if(!qs.length){ box.innerHTML = `<div class="note">這則新聞太短，出不了題目。</div><div class="row"><button class="btn solid" id="qNext">下一則 ▶</button></div>`; $('#qNext').onclick = () => playStory(cur + 1, true); box.scrollIntoView({behavior:'smooth'}); return; }
+  if(!qs.length){ box.innerHTML = `<div class="note">這則新聞太短，出不了題目。</div><div class="acts"><button class="pbtn" id="qNext">下一則</button></div>`; $('#qNext').onclick = () => playStory(cur + 1, true); box.scrollIntoView({behavior:'smooth'}); return; }
   const picks = qs.map(() => -1); let checked = false;
   const draw = () => {
     const ok = qs.filter((q, i) => picks[i] === q.a).length;
-    box.innerHTML = `<div class="sec-t" style="margin-top:0">✍️ 第 ${cur + 1} 則聽完了</div><div style="font-size:14px;color:var(--soft)">${esc(x.title)}</div>` +
-      qs.map((q, i) => `<div class="qq"><span class="k">第 ${i + 1} 題・${q.type === 'main' ? '大重點' : '重要細節'}</span><h3>${esc(q.stem)}</h3>${q.sentence ? `<div class="s">${esc(q.sentence)}</div>` : ''}` +
-        q.o.map((o, j) => { let c = 'ch'; if(checked){ if(j === q.a) c += ' r'; else if(picks[i] === j) c += ' w'; } else if(picks[i] === j) c += ' pick'; return `<button class="${c}" data-q="${i}" data-o="${j}">${'ABCD'[j]}. ${esc(o)}</button>`; }).join('') +
-        (checked ? `<div class="ev">📌 原文：${esc(q.ev)}<br><span data-tr="${i}">🀄 翻譯中…</span></div>` : '') + `</div>`).join('') +
-      `<div class="row">${checked ? `<span id="score">答對 ${ok} / ${qs.length}</span>` : ''}</div><div class="row">` +
-      (checked ? `<button class="btn solid" id="qNext">下一則 ▶</button><button class="btn" id="qAgain">🔁 再聽一次</button>`
-               : `<button class="btn solid" id="qCheck">對答案</button><button class="btn" id="qAgain">🔁 再聽一次</button>`) + `</div>`;
+    box.innerHTML = `<div class="qh">第 ${cur + 1} 則聽完了</div><div class="qt">${esc(x.title)}</div>` +
+      qs.map((q, i) => `<div class="qq"><span class="k${q.type === 'main' ? '' : ' d'}">第 ${i + 1} 題・${q.type === 'main' ? '大重點' : '重要細節'}</span><h3>${esc(q.stem)}</h3>${q.sentence ? `<div class="s">${esc(q.sentence)}</div>` : ''}` +
+        q.o.map((o, j) => { let c = 'ch'; if(checked){ if(j === q.a) c += ' r'; else if(picks[i] === j) c += ' w'; } else if(picks[i] === j) c += ' pick'; return `<button class="${c}" data-q="${i}" data-o="${j}"><i>${'ABCD'[j]}</i><span>${esc(o)}</span></button>`; }).join('') +
+        (checked ? `<div class="ev">原文：${esc(q.ev)}<br><span data-tr="${i}">翻譯中…</span></div>` : '') + `</div>`).join('') +
+      (checked ? `<div class="res"><b id="score">${ok} / ${qs.length}</b><span>${ok === qs.length ? '全對，抓重點很穩！' : ok >= qs.length / 2 ? '不錯，看看錯的那題原文在哪裡。' : '再聽一次，注意數字和人名。'}</span></div>` : '') + `<div class="acts">` +
+      (checked ? `<button class="gbtn" id="qAgain">再聽一次</button><button class="pbtn" id="qNext">下一則</button>`
+               : `<button class="gbtn" id="qAgain">再聽一次</button><button class="pbtn" id="qCheck">對答案</button>`) + `</div>`;
     box.querySelectorAll('.ch').forEach(b => b.onclick = () => { if(checked) return; picks[+b.dataset.q] = +b.dataset.o; draw(); });
     $('#qAgain').onclick = () => { player.unlock(); playStory(cur, true); scrollTo({top:0, behavior:'smooth'}); };
     if($('#qCheck')) $('#qCheck').onclick = () => {
       if(picks.includes(-1) && !$('#qCheck').dataset.w){ $('#qCheck').dataset.w = 1; $('#qCheck').textContent = '還有題目沒選，仍要對答案'; return; }
       checked = true; scores[key(x)] = {c:qs.filter((q, i) => picks[i] === q.a).length, n:qs.length}; store.set('nl_listen_scores', pruneScores(scores)); renderList(); draw();
-      qs.forEach((q, i) => translate(q.ev, x.lang, 'zh-TW').then(r => { const el = box.querySelector(`[data-tr="${i}"]`); if(el) el.textContent = '🀄 ' + r.t; }).catch(() => { const el = box.querySelector(`[data-tr="${i}"]`); if(el) el.textContent = ''; }));
+      qs.forEach((q, i) => translate(q.ev, x.lang, 'zh-TW').then(r => { const el = box.querySelector(`[data-tr="${i}"]`); if(el) el.textContent = '中文：' + r.t; }).catch(() => { const el = box.querySelector(`[data-tr="${i}"]`); if(el) el.textContent = ''; }));
     };
     if($('#qNext')) $('#qNext').onclick = () => { player.unlock(); playStory(cur + 1, true); scrollTo({top:0, behavior:'smooth'}); };
   };
