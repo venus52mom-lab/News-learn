@@ -41,7 +41,7 @@
 <body data-tone="world">
 <header><div class="wrap">
   <div class="top">
-    <h1><small>Listening Quiz</small>新聞聽力測驗</h1>
+    <h1><small>Listening Quiz · 版本 12/14 15:05</small>新聞聽力測驗</h1>
     <div style="text-align:right"><div id="date"></div><div class="hbtns"><button id="themeBtn" class="ghb"></button></div></div>
   </div>
   <div id="pnav" style="padding-bottom:10px"></div>
@@ -55,7 +55,7 @@
     <div class="chips" id="modes"><button data-v="quiz">每則聽完就考題</button><button data-v="cont">連續播放（不考題）</button></div>
     <div id="srcBox" class="hidden"><div class="sec-t">📰 新聞來源</div>
       <div class="chips" id="srcs"><button data-v="trans">英文新聞翻成<span class="tl"></span>（穩定）</button><button data-v="native">當地原文新聞</button></div>
-      <div class="note" style="margin:6px 0 0">日本、韓國的新聞網站大多擋住外部抓全文。選「翻譯」會抓 BBC、NPR、Guardian 的真實新聞全文，用免費 Google 翻譯翻好再唸（與當地相關的新聞排前面），不用 AI。</div></div>
+      <div class="note" style="margin:6px 0 0">日本、韓國的新聞網站大多擋住外部抓全文。選「翻譯」會抓 The Conversation 的真實新聞全文，用免費 Google 翻譯翻好再唸（與當地相關的新聞排前面），不用 AI。</div></div>
     <div class="opt">每則考 <select id="qn"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select> 題
       　語速 <select id="rate"><option value="0.8">0.8x</option><option value="0.9">0.9x</option><option value="1">1x</option><option value="1.15">1.15x</option><option value="1.3">1.3x</option></select></div>
     <label class="opt"><input type="checkbox" id="skipShort"> 連續播放時跳過 2 分鐘以下的短新聞</label>
@@ -171,13 +171,13 @@ $('#hideT').checked = cfg.hideT; $('#hideT').onchange = e => { cfg.hideT = e.tar
 $('#readQ').checked = cfg.readQ; $('#readQ').onchange = e => { cfg.readQ = e.target.checked; saveCfg(); if(!cfg.readQ && qOn){ qOn = false; player.stop(); } };
 
 /* ====== 新聞清單（只抓標題） ====== */
-/* 優先用能直接打開原文的來源（BBC、NPR、Yahoo!ニュース、京鄉新聞、franceinfo 等），Google 新聞的轉址常常解不開 */
+/* 優先用能直接打開原文的來源（Yahoo!ニュース、京鄉新聞、franceinfo 等），Google 新聞的轉址常常解不開 */
 /* ====== 只抓全文免費的新聞 ====== */
 // 全文免費、沒有付費牆的來源（優先使用）
 const FI = 'https://www.franceinfo.fr/', YJ = 'https://news.yahoo.co.jp/rss/', KH = 'https://www.khan.co.kr/rss/rssdata/', SG = 'https://www.segye.com/Articles/RSSList/';
 const FREE_FEEDS = {
-  'en|us|local':[NPR(1001), 'https://www.theguardian.com/us-news/rss'], 'en|us|world':[NPR(1004)], 'en|us|fin':[NPR(1006)],
-  'en|uk|local':[BBC('uk/'), 'https://www.theguardian.com/uk-news/rss'], 'en|uk|world':[BBC('world/'), 'https://www.theguardian.com/world/rss'], 'en|uk|fin':[BBC('business/')],
+  'en|us|local':['https://www.theguardian.com/us-news/rss'],
+  'en|uk|local':['https://www.theguardian.com/uk-news/rss'], 'en|uk|world':['https://www.theguardian.com/world/rss'],
   // 日文：NHK 改成 NHK ONE 後要先同意受信契約畫面，抓不到全文 → 改用 Yahoo!ニュース
   'ja|jp|local':[YJ + 'categories/domestic.xml', YJ + 'topics/domestic.xml'], 'ja|jp|world':[YJ + 'categories/world.xml', YJ + 'topics/world.xml'],
   'ja|jp|fin':[YJ + 'categories/business.xml', YJ + 'topics/business.xml'], 'ja|jp|pol':[YJ + 'topics/top-picks.xml', YJ + 'categories/it.xml'],
@@ -221,7 +221,7 @@ async function loadList(){
   renderList();
 }
 /* ====== 英文真實新聞 → 翻成日文／韓文（免費 Google 翻譯，不用 AI） ====== */
-const TRANS_FEEDS = [[BBC('world/asia/'), 'BBC', 'world'], [BBC('world/'), 'BBC', 'world'], [NPR(1004), 'NPR', 'world'], ['https://www.theguardian.com/world/rss', 'The Guardian', 'world'], [BBC('business/'), 'BBC', 'fin'], [BBC('technology/'), 'BBC', 'tech'], [NPR(1006), 'NPR', 'fin']];
+const TRANS_FEEDS = [['https://www.theguardian.com/world/rss', 'The Guardian', 'world'], ['https://theconversation.com/global/articles.atom', 'The Conversation', 'world']];
 const LOCAL_KW = {ja:/japan|japanese|tokyo|osaka|takaichi|kishida|ishiba|nikkei|yen\b/i, ko:/korea|korean|seoul|pyongyang|busan|samsung|hyundai|kim jong/i, fr:/france|french|paris|macron|marseille/i};
 /* ====== The Guardian 官方 API：固定來源、全文免費、不用轉接站 ====== */
 const G_SETS = {
@@ -311,7 +311,9 @@ async function transParas(paras, tl){
   if(ok.length < paras.length * 0.7) throw new Error('translate failed');
   return ok.map(t => t.normalize('NFKC'));
 }
+const BANNED = x => /bbc\.(co|com)|npr\.org/i.test(x.link || '') || /^(bbc|npr)\b/i.test(x.source || '');
 function renderList(){
+  items = items.filter(x => !BANNED(x));
   const done = items.filter(x => scores[key(x)]);
   const c = done.reduce((a, x) => a + scores[key(x)].c, 0), n = done.reduce((a, x) => a + scores[key(x)].n, 0);
   $('#sum').textContent = `${items.length} 則${n ? `・已考 ${done.length} 則，答對 ${c}/${n}` : ''}`;
