@@ -53,6 +53,9 @@
     <div class="chips" id="langs"></div>
     <div class="sec-t">🎧 播放方式</div>
     <div class="chips" id="modes"><button data-v="quiz">每則聽完就考題</button><button data-v="cont">連續播放（不考題）</button></div>
+    <div id="srcBox" class="hidden"><div class="sec-t">📰 新聞來源</div>
+      <div class="chips" id="srcs"><button data-v="trans">英文新聞翻成<span class="tl"></span>（穩定）</button><button data-v="native">當地原文新聞</button></div>
+      <div class="note" style="margin:6px 0 0">日本、韓國的新聞網站大多擋住外部抓全文。選「翻譯」會抓 BBC、NPR、Guardian 的真實新聞全文，用免費 Google 翻譯翻好再唸（與當地相關的新聞排前面），不用 AI。</div></div>
     <div class="opt">每則考 <select id="qn"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select> 題
       　語速 <select id="rate"><option value="0.8">0.8x</option><option value="0.9">0.9x</option><option value="1">1x</option><option value="1.15">1.15x</option><option value="1.3">1.3x</option></select></div>
     <label class="opt"><input type="checkbox" id="skipShort"> 連續播放時跳過 2 分鐘以下的短新聞</label>
@@ -123,6 +126,7 @@ const LANGS = {
   fr:{label:'🇫🇷 Français', feeds:[['fr','fr','local'],['fr','fr','world'],['fr','fr','fin'],['fr','fr','pol']]}
 };
 let cfg = {lang:'en', mode:'quiz', qn:3, rate:1, skipShort:true, hideT:false, ...store.get('nl_listen', {})};
+cfg.src = {ja:'trans', ko:'trans', fr:'native', ...(cfg.src || {})};
 const saveCfg = () => store.set('nl_listen', cfg);
 /* 有設定自己的轉接站就先用它（最穩），失敗才改用公用轉接站 */
 const publicProxyText = proxyText;
@@ -152,8 +156,11 @@ let items = [], cur = -1, art = {}, run = 0;
 
 function chips(id, val, cb){ const el = $(id); [...el.children].forEach(b => { b.classList.toggle('on', b.dataset.v === val); b.onclick = () => { [...el.children].forEach(x => x.classList.toggle('on', x === b)); cb(b.dataset.v); }; }); }
 $('#langs').innerHTML = Object.entries(LANGS).map(([k, l]) => `<button data-v="${k}">${l.label}</button>`).join('');
-chips('#langs', cfg.lang, v => { cfg.lang = v; saveCfg(); player.stop(); loadList(); });
+chips('#langs', cfg.lang, v => { cfg.lang = v; saveCfg(); showSrc(); player.stop(); loadList(); });
 chips('#modes', cfg.mode, v => { cfg.mode = v; saveCfg(); });
+const TLNAME = {ja:'日文', ko:'韓文', fr:'法文'};
+function showSrc(){ const on = cfg.lang !== 'en'; $('#srcBox').classList.toggle('hidden', !on); if(on){ $('#srcs .tl').textContent = TLNAME[cfg.lang]; chips('#srcs', cfg.src[cfg.lang], v => { cfg.src[cfg.lang] = v; saveCfg(); player.stop(); loadList(); }); } }
+showSrc();
 $('#qn').value = String(cfg.qn); $('#qn').onchange = e => { cfg.qn = +e.target.value; saveCfg(); };
 $('#rate').value = String(cfg.rate); $('#rate').onchange = e => { cfg.rate = +e.target.value; saveCfg(); player.setRate(cfg.rate); };
 $('#skipShort').checked = cfg.skipShort; $('#skipShort').onchange = e => { cfg.skipShort = e.target.checked; saveCfg(); };
@@ -196,6 +203,7 @@ async function loadList(){
   $('#list').innerHTML = ''; $('#log').textContent = '📡 抓取今日頭條…'; $('#sum').textContent = '';
   $('#nowp').classList.add('hidden'); $('#quiz').classList.add('hidden'); $('#dock').classList.add('hidden');
   const L = LANGS[cfg.lang];
+  if(cfg.lang !== 'en' && cfg.src[cfg.lang] === 'trans') return loadTransList(my);
   const lists = await Promise.all(L.feeds.map(async ([lang, rk, cat]) => {
     try{ const r = regionOf(lang, rk); return (await feedFor(lang, rk, cat)).map(x => ({...x, lang, rk, cat, tts:r.tts, flag:r.flag})); }catch(e){ return []; }
   }));
@@ -207,12 +215,37 @@ async function loadList(){
   $('#log').textContent = '點任何一則開始收聽。';
   renderList();
 }
+/* ====== 英文真實新聞 → 翻成日文／韓文（免費 Google 翻譯，不用 AI） ====== */
+const TRANS_FEEDS = [[BBC('world/asia/'), 'BBC', 'world'], [BBC('world/'), 'BBC', 'world'], [NPR(1004), 'NPR', 'world'], ['https://www.theguardian.com/world/rss', 'The Guardian', 'world'], [BBC('business/'), 'BBC', 'fin'], [BBC('technology/'), 'BBC', 'tech'], [NPR(1006), 'NPR', 'fin']];
+const LOCAL_KW = {ja:/japan|japanese|tokyo|osaka|takaichi|kishida|ishiba|nikkei|yen\b/i, ko:/korea|korean|seoul|pyongyang|busan|samsung|hyundai|kim jong/i, fr:/france|french|paris|macron|marseille/i};
+async function loadTransList(my){
+  const tl = cfg.lang, r = regionOf(tl, Object.keys(allLangs()[tl].regions)[0]);
+  const lists = await Promise.all(TRANS_FEEDS.map(([u, name, cat]) => timeout(fetchFeed(u), 12000).then(it => cleanItems(it, name).map(x => ({...x, source:name, cat}))).catch(() => [])));
+  if(my !== run) return;
+  const seen = new Set(), all = [];
+  for(let k = 0; k < 20; k++) for(const l of lists){ const x = l[k]; if(x && x.link && !seen.has(x.link) && !/\/(live|av|videos?|sounds|iplayer)\//.test(x.link)){ seen.add(x.link); all.push(x); } }
+  const kw = LOCAL_KW[tl];
+  all.sort((a, b) => (kw.test(b.title) ? 1 : 0) - (kw.test(a.title) ? 1 : 0));
+  items = all.slice(0, 20).map(x => ({...x, lang:tl, srcLang:'en', trans:true, tts:r.tts, flag:'🌐'}));
+  if(!items.length){ $('#log').textContent = '抓不到新聞，請檢查網路後重新整理。'; return; }
+  $('#log').textContent = `點任何一則開始收聽（真實英文新聞，翻成${TLNAME[tl]}朗讀）。`;
+  renderList();
+  // 標題翻成目標語言（背景慢慢翻）
+  pool(items.map(x => async () => { try{ x.titleT = (await translate(x.title, 'en', tl)).t; if(my === run) renderList(); }catch(e){} }), 4);
+}
+async function transParas(paras, tl){
+  const out = new Array(paras.length);
+  await pool(paras.map((p, k) => async () => { out[k] = (await translate(p, 'en', tl)).t; }), 3);
+  const ok = out.filter(Boolean);
+  if(ok.length < paras.length * 0.7) throw new Error('translate failed');
+  return ok.map(t => t.normalize('NFKC'));
+}
 function renderList(){
   const done = items.filter(x => scores[key(x)]);
   const c = done.reduce((a, x) => a + scores[key(x)].c, 0), n = done.reduce((a, x) => a + scores[key(x)].n, 0);
   $('#sum').textContent = `${items.length} 則${n ? `・已考 ${done.length} 則，答對 ${c}/${n}` : ''}`;
   $('#list').innerHTML = items.map((x, i) => { const s = scores[key(x)], a = art[x.link];
-    return `<div class="it${i === cur ? ' cur' : ''}" data-i="${i}"${a?.fail ? ' style="opacity:.5"' : ''}><span class="n">${i + 1}</span><span><span class="t">${esc(x.title)}</span><small>${x.flag} ${esc(x.source || '')}・${esc(CATS[x.cat]?.name || '')}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}${a?.fail ? '・⚠️ 沒有免費全文，已跳過' : ''}</small></span><span class="sc">${s ? `${s.c}/${s.n}` : ''}</span></div>`; }).join('');
+    return `<div class="it${i === cur ? ' cur' : ''}" data-i="${i}"${a?.fail ? ' style="opacity:.5"' : ''}><span class="n">${i + 1}</span><span><span class="t">${esc(x.titleT || x.title)}</span><small>${x.flag} ${esc(x.source || '')}${x.trans ? '（翻譯）' : ''}・${esc(CATS[x.cat]?.name || '')}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}${a?.fail ? '・⚠️ 沒有免費全文，已跳過' : ''}</small></span><span class="sc">${s ? `${s.c}/${s.n}` : ''}</span></div>`; }).join('');
 }
 $('#list').addEventListener('click', e => { const el = e.target.closest('.it'); if(el){ player.unlock(); playStory(+el.dataset.i, true); } });
 const key = x => today + '|' + x.link;
@@ -236,7 +269,8 @@ function getArticle(i){
   const p = fullFrom(x.link).then(a => {
     const paras = a.paras.map(t => t.normalize('NFKC')).filter(t => !JUNK.test(t) && !/[@]\w+\.\w+/.test(t));
     const len = paras.join('').length;
-    if(len < (CJK(x.lang) ? 300 : 900)) throw new Error('short');   // 只有摘要，多半是付費牆，跳過
+    if(len < (CJK(x.srcLang || x.lang) ? 300 : 900)) throw new Error('short');   // 只有摘要，多半是付費牆，跳過
+    if(x.trans) return transParas(paras, x.lang).then(tp => { Object.assign(art[x.link], {paras:tp, orig:paras, lang:x.lang}); renderList(); return art[x.link]; });
     Object.assign(art[x.link], {paras, lang:x.lang}); renderList(); return art[x.link];
   });
   art[x.link] = {p}; p.catch(() => { art[x.link].fail = true; renderList(); });
@@ -258,8 +292,8 @@ function showNow(){
   if(cur < 0) return; const x = items[cur], a = art[x.link];
   $('#nowp').classList.remove('hidden');
   $('#nmeta').textContent = `第 ${cur + 1} / ${items.length} 則・${x.source || ''}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}`;
-  $('#ntitle').textContent = cfg.hideT && !story?.quizDone ? '🎧（標題已隱藏，聽完再揭曉）' : x.title;
-  $('#now').textContent = `${cur + 1}. ` + (cfg.hideT ? (x.source || '新聞') : x.title);
+  $('#ntitle').textContent = cfg.hideT && !story?.quizDone ? '🎧（標題已隱藏，聽完再揭曉）' : (x.titleT || x.title);
+  $('#now').textContent = `${cur + 1}. ` + (cfg.hideT ? (x.source || '新聞') : (x.titleT || x.title));
 }
 async function playStory(i, manual){
   if(i < 0 || i >= items.length){ $('#now').textContent = '今天的新聞都聽完了 👏'; return; }
@@ -279,7 +313,7 @@ async function playStory(i, manual){
   $('#bar').innerHTML = a.paras.map(() => '<b></b>').join('');
   $('#tx').innerHTML = a.paras.map(p => `<p>${esc(p)}</p>`).join('');
   const x = items[i];
-  player.load(a.paras.map(p => ({text:p, tts:x.tts, label:cfg.hideT ? `${i + 1}. ${x.source}` : x.title})), '新聞聽力測驗');
+  player.load(a.paras.map(p => ({text:p, tts:x.tts, label:cfg.hideT ? `${i + 1}. ${x.source}` : (x.titleT || x.title)})), '新聞聽力測驗');
   player.setRate(cfg.rate); player.play(0);
   // 預先抓下一則（也拿來當題目的干擾選項）
   for(const k of [i + 1, i + 2]) if(items[k] && !art[items[k].link]) getArticle(k).catch(() => {});
@@ -347,7 +381,7 @@ function makeQuiz(a, x, n){
   const ranked = rankSentences(ss, lang), used = new Set(), qs = [];
   const others = items.filter(y => y !== x);
   const otherSents = shuffle(others.filter(y => y.lang === lang).flatMap(y => { const b = art[y.link]; if(!b?.paras) return []; const s2 = sentences(b.paras, y.lang); return rankSentences(s2, y.lang).slice(0, 3).map(z => z.s); }));
-  const otherTitles = shuffle(others.filter(y => y.lang === lang).map(y => y.title));
+  const otherTitles = shuffle(others.filter(y => y.lang === lang && (!y.trans || y.titleT)).map(y => y.titleT || y.title));
   // 大重點 1：哪一句最能概括
   const lead = ranked.find(z => z.k < 4) || ranked[0];
   const pool1 = otherSents.length >= 3 ? otherSents : [...otherSents, ...otherTitles];
@@ -403,7 +437,7 @@ function showQuiz(){
   const picks = qs.map(() => -1); let checked = false;
   const draw = () => {
     const ok = qs.filter((q, i) => picks[i] === q.a).length;
-    box.innerHTML = `<div class="sec-t" style="margin-top:0">✍️ 第 ${cur + 1} 則聽完了</div><div style="font-size:14px;color:var(--soft)">${esc(x.title)}</div>` +
+    box.innerHTML = `<div class="sec-t" style="margin-top:0">✍️ 第 ${cur + 1} 則聽完了</div><div style="font-size:14px;color:var(--soft)">${esc(x.titleT || x.title)}</div>` +
       qs.map((q, i) => `<div class="qq"><span class="k">第 ${i + 1} 題・${q.type === 'main' ? '大重點' : '重要細節'}</span><h3>${esc(q.stem)}</h3>${q.sentence ? `<div class="s">${esc(q.sentence)}</div>` : ''}` +
         q.o.map((o, j) => { let c = 'ch'; if(checked){ if(j === q.a) c += ' r'; else if(picks[i] === j) c += ' w'; } else if(picks[i] === j) c += ' pick'; return `<button class="${c}" data-q="${i}" data-o="${j}">${'ABCD'[j]}. ${esc(o)}</button>`; }).join('') +
         (checked ? `<div class="ev">📌 原文：${esc(q.ev)}<br><span data-tr="${i}">🀄 翻譯中…</span></div>` : '') + `</div>`).join('') +
