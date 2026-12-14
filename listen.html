@@ -57,6 +57,37 @@
       　語速 <select id="rate"><option value="0.8">0.8x</option><option value="0.9">0.9x</option><option value="1">1x</option><option value="1.15">1.15x</option><option value="1.3">1.3x</option></select></div>
     <label class="opt"><input type="checkbox" id="skipShort"> 連續播放時跳過 2 分鐘以下的短新聞</label>
     <label class="opt"><input type="checkbox" id="hideT"> 播放時隱藏標題（純用耳朵抓重點）</label>
+    <details class="opt" id="pxBox" style="display:block;margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+      <summary style="cursor:pointer;font-size:14.5px;color:var(--ink)">🔧 一直抓不到全文？設定自己的轉接站（免費） <span id="pxState"></span></summary>
+      <div class="note" style="margin-top:8px">免費的公用轉接站常被擋，用你自己的 Cloudflare 轉接站最穩。只要做一次：<br>
+        1. 用瀏覽器打開 dash.cloudflare.com 並登入<br>
+        2. 左邊選單「Workers &amp; Pages」（或「Compute」）→「Create」→ 選「Hello World」範本 → 名稱填 <b>news-proxy</b> →「Deploy」<br>
+        3. 按「Edit code」，把原本的程式全部刪掉，貼上下面這段（按「複製程式」）→ 再按「Deploy」<br>
+        4. 複製畫面上的網址（像 https://news-proxy.你的名字.workers.dev），貼到下面的格子，按「儲存並測試」</div>
+      <pre id="pxCode" style="max-height:140px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:11.5px;white-space:pre-wrap;word-break:break-all">// 每日新聞學語言・專屬轉接站（只讓你的網站使用）
+const ALLOW = [&#x27;https://venus52mom-lab.github.io&#x27;];
+export default {
+  async fetch(req) {
+    const origin = req.headers.get(&#x27;Origin&#x27;) || &#x27;&#x27;;
+    const cors = {&#x27;Access-Control-Allow-Origin&#x27;: ALLOW.includes(origin) ? origin : ALLOW[0], &#x27;Access-Control-Allow-Methods&#x27;: &#x27;GET, OPTIONS&#x27;, &#x27;Access-Control-Expose-Headers&#x27;: &#x27;X-Final-URL&#x27;, &#x27;Vary&#x27;: &#x27;Origin&#x27;};
+    if (req.method === &#x27;OPTIONS&#x27;) return new Response(null, {headers: cors});
+    if (!ALLOW.includes(origin)) return new Response(&#x27;forbidden&#x27;, {status: 403, headers: cors});
+    const target = new URL(req.url).searchParams.get(&#x27;url&#x27;);
+    if (!target || !/^https?:\/\//.test(target)) return new Response(&#x27;missing url&#x27;, {status: 400, headers: cors});
+    const r = await fetch(target, {redirect: &#x27;follow&#x27;, headers: {
+      &#x27;User-Agent&#x27;: &#x27;Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1&#x27;,
+      &#x27;Accept&#x27;: &#x27;text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8&#x27;,
+      &#x27;Accept-Language&#x27;: &#x27;en-US,en;q=0.9,ja;q=0.8,ko;q=0.8,fr;q=0.8&#x27;}});
+    const h = new Headers(cors);
+    h.set(&#x27;Content-Type&#x27;, r.headers.get(&#x27;Content-Type&#x27;) || &#x27;text/plain; charset=utf-8&#x27;);
+    h.set(&#x27;X-Final-URL&#x27;, r.url);
+    return new Response(r.body, {status: r.status, headers: h});
+  }
+};</pre>
+      <button class="btn" id="pxCopy">📋 複製程式</button>
+      <div class="opt"><input id="pxUrl" type="url" placeholder="https://news-proxy.xxx.workers.dev" style="flex:1;min-width:0;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 10px"><button class="btn solid" id="pxSave">儲存並測試</button></div>
+      <div class="note" id="pxMsg"></div>
+    </details>
     <div class="note">打開時只抓標題清單；聽到哪一則，才去抓那一則的全文（順便預先抓下一則），不會一次抓一大堆。題目由程式自動從原文挑出重點句、數字、人名地名來出，不用 AI。</div>
   </div>
 
@@ -93,6 +124,29 @@ const LANGS = {
 };
 let cfg = {lang:'en', mode:'quiz', qn:3, rate:1, skipShort:true, hideT:false, ...store.get('nl_listen', {})};
 const saveCfg = () => store.set('nl_listen', cfg);
+/* 有設定自己的轉接站就先用它（最穩），失敗才改用公用轉接站 */
+const publicProxyText = proxyText;
+proxyText = function(url, check = () => true){
+  if(!cfg.proxy) return publicProxyText(url, check);
+  return (async () => {
+    try{ const t = await timeout(getText(cfg.proxy.replace(/\/+$/, '') + '/?url=' + encodeURIComponent(url)), 15000); if(check(t)) return t; }catch(e){}
+    return publicProxyText(url, check);
+  })();
+};
+function pxState(){ $('#pxState').textContent = cfg.proxy ? '✅ 已設定' : ''; }
+$('#pxUrl').value = cfg.proxy || ''; pxState();
+$('#pxCopy').onclick = async () => { try{ await navigator.clipboard.writeText($('#pxCode').textContent); $('#pxCopy').textContent = '✅ 已複製'; }catch(e){ const r = document.createRange(); r.selectNodeContents($('#pxCode')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $('#pxCopy').textContent = '已選取，請按拷貝'; } };
+$('#pxSave').onclick = async () => {
+  const u = $('#pxUrl').value.trim();
+  if(!u){ cfg.proxy = ''; saveCfg(); pxState(); $('#pxMsg').textContent = '已清除，改回使用公用轉接站。'; return; }
+  if(!/^https:\/\/[^\s]+$/.test(u)){ $('#pxMsg').textContent = '網址要以 https:// 開頭。'; return; }
+  $('#pxMsg').textContent = '測試中…';
+  try{
+    const t = await timeout(getText(u.replace(/\/+$/, '') + '/?url=' + encodeURIComponent('https://feeds.bbci.co.uk/news/rss.xml')), 15000);
+    if(!/<item[\s>]/.test(t)) throw new Error('內容不對');
+    cfg.proxy = u; saveCfg(); pxState(); $('#pxMsg').textContent = '✅ 成功！之後抓全文都會先走你的轉接站。'; art = {}; renderList();
+  }catch(e){ $('#pxMsg').textContent = '❌ 測試失敗：請確認第 3 步有貼上程式並按 Deploy，網址也複製完整。（' + (e.message || e) + '）'; }
+};
 let scores = store.get('nl_listen_scores', {});
 let items = [], cur = -1, art = {}, run = 0;
 
