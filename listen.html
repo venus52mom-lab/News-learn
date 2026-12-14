@@ -161,14 +161,31 @@ $('#hideT').checked = cfg.hideT; $('#hideT').onchange = e => { cfg.hideT = e.tar
 
 /* ====== 新聞清單（只抓標題） ====== */
 /* 優先用能直接打開原文的來源（BBC、NPR、NHK、Bing 新聞），Google 新聞的轉址常常解不開 */
+/* ====== 只抓全文免費的新聞 ====== */
+// 全文免費、沒有付費牆的來源（優先使用）
+const FT = 'https://www.francetvinfo.fr/', YNA = 'https://www.yna.co.kr/rss/';
+const FREE_FEEDS = {
+  'en|us|local':[NPR(1001), 'https://www.theguardian.com/us-news/rss'], 'en|us|world':[NPR(1004)], 'en|us|fin':[NPR(1006)],
+  'en|uk|local':[BBC('uk/'), 'https://www.theguardian.com/uk-news/rss'], 'en|uk|world':[BBC('world/'), 'https://www.theguardian.com/world/rss'], 'en|uk|fin':[BBC('business/')],
+  'ja|jp|local':[NHK(1)], 'ja|jp|world':[NHK(6)], 'ja|jp|fin':[NHK(5)], 'ja|jp|pol':[NHK(4)],
+  'ko|kr|local':[YNA + 'society.xml', YNA + 'news.xml'], 'ko|kr|world':[YNA + 'international.xml'], 'ko|kr|fin':[YNA + 'economy.xml'], 'ko|kr|pol':[YNA + 'politics.xml'],
+  'fr|fr|local':[FT + 'france.rss', FT + 'titres.rss'], 'fr|fr|world':[FT + 'monde.rss', 'https://www.france24.com/fr/rss'], 'fr|fr|fin':[FT + 'economie.rss'], 'fr|fr|pol':[FT + 'politique.rss']
+};
+const FREE_NAME = u => /theguardian/.test(u) ? 'The Guardian' : /yna\.co\.kr/.test(u) ? '聯合新聞 Yonhap' : /francetvinfo/.test(u) ? 'franceinfo' : /france24/.test(u) ? 'France 24' : SRC_NAME(u);
+// 需要付費才能看全文的網站：一律不列入
+const PAY_DOMAIN = /nytimes\.com|wsj\.com|ft\.com|bloomberg\.com|economist\.com|washingtonpost\.com|thetimes\.(co\.uk|com)|telegraph\.co\.uk|theatlantic\.com|newyorker\.com|barrons\.com|businessinsider\.com|fortune\.com|latimes\.com|bostonglobe\.com|wired\.com|theinformation\.com|newsweek\.com|thestar\.com|nikkei\.com|asahi\.com|yomiuri\.co\.jp|mainichi\.jp|sankei\.com|toyokeizai|diamond\.jp|lemonde\.fr|lefigaro\.fr|lesechos\.fr|mediapart\.fr|liberation\.fr|lexpress\.fr|lepoint\.fr|leparisien\.fr|humanite\.fr|lopinion\.fr|challenges\.fr|hankyung\.com|mk\.co\.kr|chosun\.com|joongang\.co\.kr|donga\.com/i;
+const PAY_NAME = /new york times|wall street journal|\bwsj\b|financial times|bloomberg|economist|washington post|the times|telegraph|atlantic|new yorker|barron|business insider|fortune|los angeles times|boston globe|wired|newsweek|日経|日本経済|朝日|読売|毎日新聞|産経|東洋経済|ダイヤモンド|le monde|le figaro|les echos|mediapart|libération|l'express|le point|le parisien|l'humanité|l'opinion|challenges|한국경제|매일경제|조선일보|중앙일보|동아일보/i;
+const isPaid = x => PAY_DOMAIN.test(x.link || '') || PAY_NAME.test(x.source || '');
 async function feedFor(lang, rk, cat){
   const R = regionOf(lang, rk), cc = R.cc.toUpperCase();
-  const urls = [...((R.extra || {})[cat] || [])];
-  try{ urls.push(bingUrl(await bingQuery(lang, cc, cat), lang, cc)); }catch(e){}
-  for(const u of urls){
-    try{ const it = cleanItems(await fetchFeed(u), SRC_NAME(u)).filter(x => /^https?:/.test(x.link) && !/news\.google\./.test(x.link)); if(it.length >= 3) return it; }catch(e){}
-  }
-  return loadFeed(lang, rk, cat);
+  const free = FREE_FEEDS[`${lang}|${rk}|${cat}`] || [];
+  const ok = it => it.filter(x => /^https?:/.test(x.link) && !/news\.google\./.test(x.link) && !isPaid(x));
+  const grab = (u, name) => timeout(fetchFeed(u), 12000).then(r => ok(cleanItems(r, name))).catch(() => []);
+  const bing = (async () => { try{ return await grab(bingUrl(await bingQuery(lang, cc, cat), lang, cc), ''); }catch(e){ return []; } })();
+  const pre = timeout(loadFeed(lang, rk, cat), 12000).then(it => it.filter(x => !isPaid(x))).catch(() => []);   // 最後備用（Google 新聞轉址，較常抓不到全文）
+  const [freeL, bingL, preL] = await Promise.all([Promise.all(free.map(u => grab(u, FREE_NAME(u)))), bing, pre]);
+  const out = freeL.flat();
+  return out.length >= 6 ? out : out.concat(bingL, preL);
 }
 async function loadList(){
   const my = ++run; items = []; cur = -1; art = {};
@@ -191,7 +208,7 @@ function renderList(){
   const c = done.reduce((a, x) => a + scores[key(x)].c, 0), n = done.reduce((a, x) => a + scores[key(x)].n, 0);
   $('#sum').textContent = `${items.length} 則${n ? `・已考 ${done.length} 則，答對 ${c}/${n}` : ''}`;
   $('#list').innerHTML = items.map((x, i) => { const s = scores[key(x)], a = art[x.link];
-    return `<div class="it${i === cur ? ' cur' : ''}" data-i="${i}"${a?.fail ? ' style="opacity:.5"' : ''}><span class="n">${i + 1}</span><span><span class="t">${esc(x.title)}</span><small>${x.flag} ${esc(x.source || '')}・${esc(CATS[x.cat]?.name || '')}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}${a?.fail ? '・⚠️ 抓不到全文' : ''}</small></span><span class="sc">${s ? `${s.c}/${s.n}` : ''}</span></div>`; }).join('');
+    return `<div class="it${i === cur ? ' cur' : ''}" data-i="${i}"${a?.fail ? ' style="opacity:.5"' : ''}><span class="n">${i + 1}</span><span><span class="t">${esc(x.title)}</span><small>${x.flag} ${esc(x.source || '')}・${esc(CATS[x.cat]?.name || '')}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}${a?.fail ? '・⚠️ 沒有免費全文，已跳過' : ''}</small></span><span class="sc">${s ? `${s.c}/${s.n}` : ''}</span></div>`; }).join('');
 }
 $('#list').addEventListener('click', e => { const el = e.target.closest('.it'); if(el){ player.unlock(); playStory(+el.dataset.i, true); } });
 const key = x => today + '|' + x.link;
@@ -205,7 +222,8 @@ function getArticle(i){
   if(art[x.link]?.p) return art[x.link].p;
   const p = fetchArticle(x.link).then(a => {
     const paras = a.paras.map(t => t.normalize('NFKC')).filter(t => !JUNK.test(t) && !/[@]\w+\.\w+/.test(t));
-    if(paras.join('').length < 200) throw new Error('short');
+    const len = paras.join('').length;
+    if(len < (CJK(x.lang) ? 300 : 900)) throw new Error('short');   // 只有摘要，多半是付費牆，跳過
     Object.assign(art[x.link], {paras, lang:x.lang}); renderList(); return art[x.link];
   });
   art[x.link] = {p}; p.catch(() => { art[x.link].fail = true; renderList(); });
@@ -238,7 +256,7 @@ async function playStory(i, manual){
   $('#ntitle').textContent = '⏳ 正在抓這則新聞的全文…';
   let a;
   try{ a = await getArticle(i); }
-  catch(e){ if(my !== run) return; $('#ntitle').textContent = '這則抓不到全文，自動換下一則…';
+  catch(e){ if(my !== run) return; $('#ntitle').textContent = '這則沒有免費全文，自動換下一則…';
     let j = i + 1; while(items[j] && art[items[j].link]?.fail) j++;
     setTimeout(() => my === run && playStory(j, manual), 1200); return; }
   if(my !== run) return;
