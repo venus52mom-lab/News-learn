@@ -159,7 +159,9 @@ $('#langs').innerHTML = Object.entries(LANGS).map(([k, l]) => `<button data-v="$
 chips('#langs', cfg.lang, v => { cfg.lang = v; saveCfg(); showSrc(); player.stop(); loadList(); });
 chips('#modes', cfg.mode, v => { cfg.mode = v; saveCfg(); });
 const TLNAME = {ja:'日文', ko:'韓文', fr:'法文'};
-function showSrc(){ const on = cfg.lang !== 'en'; $('#srcBox').classList.toggle('hidden', !on); if(on){ $('#srcs .tl').textContent = TLNAME[cfg.lang]; chips('#srcs', cfg.src[cfg.lang], v => { cfg.src[cfg.lang] = v; saveCfg(); player.stop(); loadList(); }); } }
+const hlMode = () => (cfg.lang === 'ja' || cfg.lang === 'ko') && cfg.src[cfg.lang] === 'native';
+function showSrc(){ const on = cfg.lang !== 'en'; $('#srcBox').classList.toggle('hidden', !on); if(on){ $('#srcs .tl').textContent = TLNAME[cfg.lang];
+  $('#srcs [data-v=native]').textContent = (cfg.lang === 'ja' || cfg.lang === 'ko') ? '當地新聞標題連播（不抓全文）' : '當地原文新聞'; chips('#srcs', cfg.src[cfg.lang], v => { cfg.src[cfg.lang] = v; saveCfg(); player.stop(); loadList(); }); } }
 showSrc();
 $('#qn').value = String(cfg.qn); $('#qn').onchange = e => { cfg.qn = +e.target.value; saveCfg(); };
 $('#rate').value = String(cfg.rate); $('#rate').onchange = e => { cfg.rate = +e.target.value; saveCfg(); player.setRate(cfg.rate); };
@@ -199,7 +201,7 @@ async function feedFor(lang, rk, cat){
   return out.length >= 6 ? out : out.concat(bingL, preL);
 }
 async function loadList(){
-  const my = ++run; items = []; cur = -1; art = {};
+  const my = ++run; items = []; cur = -1; art = {}; hlOn = false;
   $('#list').innerHTML = ''; $('#log').textContent = '📡 抓取今日頭條…'; $('#sum').textContent = '';
   $('#nowp').classList.add('hidden'); $('#quiz').classList.add('hidden'); $('#dock').classList.add('hidden');
   const L = LANGS[cfg.lang];
@@ -212,7 +214,7 @@ async function loadList(){
   for(let k = 0; k < 20 && items.length < 20; k++) for(const l of lists){ const x = l[k]; if(x && x.link && !seen.has(x.title)){ seen.add(x.title); items.push(x); } }
   items = items.slice(0, 20);
   if(!items.length){ $('#log').textContent = '抓不到新聞，請檢查網路後重新整理。'; return; }
-  $('#log').textContent = '點任何一則開始收聽。';
+  $('#log').textContent = hlMode() ? '按 ▶ 連續唸今日標題，或點任何一則從那裡開始（不抓全文、不考題）。' : '點任何一則開始收聽。';
   renderList();
 }
 /* ====== 英文真實新聞 → 翻成日文／韓文（免費 Google 翻譯，不用 AI） ====== */
@@ -281,6 +283,7 @@ function getArticle(i){
 let story = null;
 const player = new Player((i, playing) => {
   $('#pp').textContent = playing ? '❚❚' : '▶';
+  if(hlOn){ if(i < 0){ hlOn = false; $('#now').textContent = '今日標題都唸完了 👏'; } else if(i !== cur){ cur = i; renderList(); showNow(); } return; }
   if(i < 0){ storyDone(); return; }
   markPara(i);
 });
@@ -291,11 +294,23 @@ function markPara(i){
 function showNow(){
   if(cur < 0) return; const x = items[cur], a = art[x.link];
   $('#nowp').classList.remove('hidden');
+  if(hlOn){ $('#nmeta').textContent = `📢 標題連播・第 ${cur + 1} / ${items.length} 則・${x.source || ''}`; $('#ntitle').textContent = x.title; $('#now').textContent = `${cur + 1}. ${x.title}`; $('#bar').innerHTML = ''; $('#tx').innerHTML = ''; $('#txBtn').classList.add('hidden'); return; }
+  $('#txBtn').classList.remove('hidden');
   $('#nmeta').textContent = `第 ${cur + 1} / ${items.length} 則・${x.source || ''}${a?.paras ? `・約 ${mins(a)} 分鐘` : ''}`;
   $('#ntitle').textContent = cfg.hideT && !story?.quizDone ? '🎧（標題已隱藏，聽完再揭曉）' : (x.titleT || x.title);
   $('#now').textContent = `${cur + 1}. ` + (cfg.hideT ? (x.source || '新聞') : (x.titleT || x.title));
 }
+/* 日文／韓文當地新聞：不抓全文，直接把標題一則接一則唸出來 */
+let hlOn = false;
+function playHeadlines(i){
+  run++; hlOn = true; story = null; cur = Math.max(0, i);
+  $('#quiz').classList.add('hidden'); $('#dock').classList.remove('hidden');
+  player.load(items.map(x => ({text:x.title, tts:x.tts, label:x.title})), `${TLNAME[cfg.lang]}新聞標題連播`);
+  player.setRate(cfg.rate); player.play(cur); renderList(); showNow();
+}
 async function playStory(i, manual){
+  if(hlMode()){ if(i < items.length) playHeadlines(i); return; }
+  hlOn = false;
   if(i < 0 || i >= items.length){ $('#now').textContent = '今天的新聞都聽完了 👏'; return; }
   const my = ++run; cur = i; story = null; renderList();
   $('#quiz').classList.add('hidden'); $('#dock').classList.remove('hidden');
@@ -324,8 +339,8 @@ function storyDone(){
   if(cfg.mode === 'quiz') showQuiz(); else playStory(cur + 1, false);
 }
 $('#pp').onclick = () => { if(!player.items.length){ if(items.length){ player.unlock(); playStory(Math.max(0, cur), true); } return; } player.audio.src || player.useDevice ? player.toggle() : player.play(player.i); };
-$('#prev').onclick = () => { player.unlock(); playStory(Math.max(0, cur - 1), true); };
-$('#next').onclick = () => { player.unlock(); playStory(cur + 1, true); };
+$('#prev').onclick = () => { player.unlock(); if(hlOn) player.jump(Math.max(0, cur - 1)); else playStory(Math.max(0, cur - 1), true); };
+$('#next').onclick = () => { player.unlock(); if(hlOn) player.jump(cur + 1); else playStory(cur + 1, true); };
 $('#txBtn').onclick = () => { const h = $('#tx').classList.toggle('hidden'); $('#txBtn').textContent = h ? '📄 顯示原文' : '📄 隱藏原文'; };
 $('#tx').addEventListener('click', e => { const p = e.target.closest('p'); if(p) player.jump([...$('#tx').children].indexOf(p)); });
 
