@@ -61,15 +61,6 @@
     <label class="opt"><input type="checkbox" id="skipShort"> 連續播放時跳過 2 分鐘以下的短新聞</label>
     <label class="opt"><input type="checkbox" id="hideT"> 播放時隱藏標題（純用耳朵抓重點）</label>
     <label class="opt"><input type="checkbox" id="readQ"> 考題用唸的（一題一題唸出題目和四個選項，選完再唸下一題）</label>
-    <div id="gBox" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
-      <div style="font-size:14.5px;color:var(--ink)">🔑 固定新聞來源：The Guardian 官方免費金鑰 <span id="gState"></span></div>
-      <div class="note" style="margin-top:6px">設定後，英文新聞（以及翻成日、韓、法文的新聞）一律直接向 The Guardian 官方拿全文，不再經過不穩定的轉接站，也不抓 BBC、NPR。只要做一次：<br>
-        1. 用瀏覽器打開 open-platform.theguardian.com/access<br>
-        2. 按「Register for a developer key」，填名字、Email，用途寫 personal language learning<br>
-        3. 到 Email 收信，把金鑰（一串英數字）貼到下面，按「儲存並測試」</div>
-      <div class="opt"><input id="gKey" type="text" autocomplete="off" placeholder="貼上 Guardian 金鑰" style="flex:1;min-width:0;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 10px"><button class="btn solid" id="gSave">儲存並測試</button></div>
-      <div class="note" id="gMsg"></div>
-    </div>
     <details class="opt" id="pxBox" style="display:block;margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
       <summary style="cursor:pointer;font-size:14.5px;color:var(--ink)">🔧 一直抓不到全文？設定自己的轉接站（免費） <span id="pxState"></span></summary>
       <div class="note" style="margin-top:8px">免費的公用轉接站常被擋，用你自己的 Cloudflare 轉接站最穩。只要做一次：<br>
@@ -147,17 +138,6 @@ proxyText = function(url, check = () => true){
     return publicProxyText(url, check);
   })();
 };
-function gState(){ $('#gState').textContent = cfg.gkey ? '✅ 已設定' : '（還沒設定）'; }
-$('#gKey').value = cfg.gkey || ''; gState();
-$('#gSave').onclick = async () => {
-  const k = $('#gKey').value.trim();
-  if(!k){ cfg.gkey = ''; saveCfg(); gState(); $('#gMsg').textContent = '已清除。'; loadList(); return; }
-  $('#gMsg').textContent = '測試中…';
-  try{ const j = await timeout(fetch(`https://content.guardianapis.com/search?page-size=1&api-key=${encodeURIComponent(k)}`).then(r => r.json()), 12000);
-    if(j.response?.status !== 'ok') throw new Error(j.response?.message || j.message || '金鑰不對');
-    cfg.gkey = k; saveCfg(); gState(); $('#gMsg').textContent = '✅ 成功！之後新聞固定從 The Guardian 拿全文。'; loadList();
-  }catch(e){ $('#gMsg').textContent = '❌ 測試失敗：' + (e.message || e) + '。請確認金鑰完整貼上（收信後可能要等幾分鐘才生效）。'; }
-};
 function pxState(){ $('#pxState').textContent = cfg.proxy ? '✅ 已設定' : ''; }
 $('#pxUrl').value = cfg.proxy || ''; pxState();
 $('#pxCopy').onclick = async () => { try{ await navigator.clipboard.writeText($('#pxCode').textContent); $('#pxCopy').textContent = '✅ 已複製'; }catch(e){ const r = document.createRange(); r.selectNodeContents($('#pxCode')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $('#pxCopy').textContent = '已選取，請按拷貝'; } };
@@ -181,7 +161,7 @@ chips('#langs', cfg.lang, v => { cfg.lang = v; saveCfg(); showSrc(); player.stop
 chips('#modes', cfg.mode, v => { cfg.mode = v; saveCfg(); });
 const TLNAME = {ja:'日文', ko:'韓文', fr:'法文'};
 const hlMode = () => (cfg.lang === 'ja' || cfg.lang === 'ko') && cfg.src[cfg.lang] === 'native';
-function showSrc(){ const on = cfg.lang !== 'en'; $('#srcBox').classList.toggle('hidden', !on); if(on){ $('#srcs .tl').textContent = TLNAME[cfg.lang];
+function showSrc(){ const on = false; $('#srcBox').classList.toggle('hidden', !on); if(on){ $('#srcs .tl').textContent = TLNAME[cfg.lang];
   $('#srcs [data-v=native]').textContent = (cfg.lang === 'ja' || cfg.lang === 'ko') ? '當地新聞標題連播（不抓全文）' : '當地原文新聞'; chips('#srcs', cfg.src[cfg.lang], v => { cfg.src[cfg.lang] = v; saveCfg(); player.stop(); loadList(); }); } }
 showSrc();
 $('#qn').value = String(cfg.qn); $('#qn').onchange = e => { cfg.qn = +e.target.value; saveCfg(); };
@@ -227,7 +207,7 @@ async function loadList(){
   $('#list').innerHTML = ''; $('#log').textContent = '📡 抓取今日頭條…'; $('#sum').textContent = '';
   $('#nowp').classList.add('hidden'); $('#quiz').classList.add('hidden'); $('#dock').classList.add('hidden');
   const L = LANGS[cfg.lang];
-  if(cfg.gkey && (cfg.lang === 'en' || cfg.src[cfg.lang] === 'trans')) return loadGuardian(my);
+  return loadFixed(my);   // 固定來源：RSS 裡就有全文
   if(cfg.lang !== 'en' && cfg.src[cfg.lang] === 'trans') return loadTransList(my);
   const lists = await Promise.all(L.feeds.map(async ([lang, rk, cat]) => {
     try{ const r = regionOf(lang, rk); return (await feedFor(lang, rk, cat)).map(x => ({...x, lang, rk, cat, tts:r.tts, flag:r.flag})); }catch(e){ return []; }
@@ -237,7 +217,7 @@ async function loadList(){
   for(let k = 0; k < 20 && items.length < 20; k++) for(const l of lists){ const x = l[k]; if(x && x.link && !seen.has(x.title)){ seen.add(x.title); items.push(x); } }
   items = items.slice(0, 20);
   if(!items.length){ $('#log').textContent = '抓不到新聞，請檢查網路後重新整理。'; return; }
-  if(cfg.lang === 'en' && !cfg.gkey) $('#log').textContent = '⚠️ 目前英文全文要經過不穩定的轉接站，常常抓不到。請到上面設定「Guardian 免費金鑰」，設定後就固定穩定。'; else $('#log').textContent = hlMode() ? '按 ▶ 連續唸今日標題，或點任何一則從那裡開始（不抓全文、不考題）。' : '點任何一則開始收聽。';
+  $('#log').textContent = hlMode() ? '按 ▶ 連續唸今日標題，或點任何一則從那裡開始（不抓全文、不考題）。' : '點任何一則開始收聽。';
   renderList();
 }
 /* ====== 英文真實新聞 → 翻成日文／韓文（免費 Google 翻譯，不用 AI） ====== */
@@ -267,6 +247,47 @@ async function loadGuardian(my){
   $('#log').textContent = en ? '點任何一則開始收聽（The Guardian 全文）。' : `點任何一則開始收聽（The Guardian 真實新聞全文，翻成${TLNAME[tl]}朗讀）。`;
   renderList();
   if(!en) pool(items.map(x => async () => { try{ x.titleT = (await translate(x.title, 'en', tl)).t; if(my === run) renderList(); }catch(e){} }), 4);
+}
+/* ====== 固定來源：RSS 本身就附全文（免費、可轉載），打開只要抓一次清單 ====== */
+const TC = 'https://theconversation.com/', GV = l => `https://${l ? l + '.' : ''}globalvoices.org/feed/`;
+const FIXED = {
+  en:[[TC + 'us/articles.atom', 'The Conversation', '🇺🇸'], [TC + 'uk/articles.atom', 'The Conversation', '🇬🇧'], [TC + 'global/articles.atom', 'The Conversation', '🌐'], [GV(''), 'Global Voices', '🌐']],
+  ja:[[GV('jp'), 'Global Voices 日本語', '🇯🇵']],
+  ko:[[GV('ko'), 'Global Voices 한국어', '🇰🇷']],
+  fr:[[TC + 'fr/articles.atom', 'The Conversation France', '🇫🇷'], [GV('fr'), 'Global Voices en français', '🇫🇷']]
+};
+async function fullFeed(url){
+  try{
+    const j = await timeout(fetch('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(url)).then(r => r.json()), 12000);
+    if(j.status === 'ok' && j.items?.length) return j.items.map(i => ({title:i.title, link:i.link, html:i.content || i.description || ''}));
+  }catch(e){}
+  const xml = await proxyText(url, t => /<(item|entry)[\s>]/.test(t));
+  const d = new DOMParser().parseFromString(xml, 'text/xml');
+  return [...d.querySelectorAll('item, entry')].map(e => ({
+    title: e.querySelector('title')?.textContent || '',
+    link: e.querySelector('link')?.getAttribute('href') || e.querySelector('link')?.textContent || '',
+    html: e.getElementsByTagName('content:encoded')[0]?.textContent || e.querySelector('content')?.textContent || e.querySelector('description')?.textContent || ''
+  }));
+}
+async function loadFixed(my){
+  const tl = cfg.lang, r = regionOf(tl, Object.keys(allLangs()[tl].regions)[0]), min = CJK(tl) ? 300 : 900;
+  const take = (list, name, flag, extra) => list.map(i => ({title:i.title.replace(/<[^>]+>/g, '').trim(), link:i.link, source:name, flag, cat:'world', gParas:gParas(i.html).filter(t => !/^(this article is republished|read the original|cet article est republié|lire l’article original)/i.test(t)), ...extra}))
+    .filter(x => x.title && x.link && x.gParas.join('').length >= min);
+  const lists = await Promise.all(FIXED[tl].map(([u, name, flag]) => fullFeed(u).then(l => take(l, name, flag, {lang:tl, tts: flag === '🇬🇧' ? 'en-GB' : r.tts})).catch(() => [])));
+  if(my !== run) return;
+  const seen = new Set(), all = [];
+  for(let k = 0; k < 20; k++) for(const l of lists){ const x = l[k]; if(x && !seen.has(x.link)){ seen.add(x.link); all.push(x); } }
+  // 日文、韓文的 Global Voices 篇數少：不夠 10 則時，補 The Conversation 英文全文翻成該語言
+  if((tl === 'ja' || tl === 'ko') && all.length < 10){
+    const more = await Promise.all([TC + 'global/articles.atom', TC + 'us/articles.atom'].map(u => fullFeed(u).then(l => take(l, 'The Conversation', '🌐', {lang:tl, srcLang:'en', trans:true, tts:r.tts})).catch(() => [])));
+    if(my !== run) return;
+    for(const x of more.flat()) if(all.length < 20 && !seen.has(x.link)){ seen.add(x.link); all.push(x); }
+  }
+  items = all.slice(0, 20);
+  if(!items.length){ $('#log').textContent = '這次沒抓到新聞清單（網路或轉接站暫時不通），請下拉重新整理再試一次。'; return; }
+  $('#log').textContent = '點任何一則開始收聽。全文直接來自新聞來源的 RSS，不會再一則一則抓。';
+  renderList();
+  if(items.some(x => x.trans)) pool(items.filter(x => x.trans).map(x => async () => { try{ x.titleT = (await translate(x.title, 'en', tl)).t; if(my === run) renderList(); }catch(e){} }), 4);
 }
 async function loadTransList(my){
   const tl = cfg.lang, r = regionOf(tl, Object.keys(allLangs()[tl].regions)[0]);
