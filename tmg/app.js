@@ -1170,6 +1170,7 @@ function renderTmg() {
   h += planCard(sls, C, H, newSignals(sls), "tmg");
   if (st.list.length) h += `<div class="banner warn"><b>⚠ 資料有缺：</b>${st.list.map(x => `${esc(SYMN[x.k] || x.k)}（${x.miss.length ? `漏 ${x.miss.join("、")}` : x.behind ? "落後一天" : `最後 ${esc(x.last || "無")}`}）`).join("、")}。
     自動更新還會再試；急的話請到元大 App 查收盤價，填在下面「<a href="#tmg" onclick="setTimeout(()=>document.getElementById('data-card').scrollIntoView(),50)">手動補資料</a>」，網頁會用一樣的規則幫你算。</div>`;
+  h += systemCard(sls, C);
   // 子策略卡
   h += `<div class="grid g2">` + sls.map(sl => sleeveCard(sl, C, H)).join("") + `</div>`;
   h += switchCard(sls, C, H);
@@ -1234,6 +1235,51 @@ function renderTmg() {
 function fallbackBanner() {
   const K = LIVE.combos.find(c => c.key === MAIN_KEY);
   return B && B.key !== MAIN_KEY ? `<div class="banner warn"><b>⚠ 主角「積電穩金進取」今天的資料不夠，算不出來</b>（${esc(K && K.error || "沒有資料")}），這一頁暫時顯示原本的穩金組合。00631L 的訊號兩個組合一樣，照常看；台積電、黃金、QQQ 是長抱，不受影響。自動更新抓到資料後就會恢復。</div>` : "";
+}
+// 交易系統一頁看懂：主角的全部規則（哪個部位看訊號、00631L 全倉／半倉／空手怎麼轉換、現在在哪一格、下一步、每月和一月做什麼）
+function systemCard(sls, C) {
+  const T = C.total > 0 ? C.total : 0, M = v => (T ? wan(T * v) : "—");
+  const tw = sls.find(x => x.key === "TW50h"); if (!tw) return "";
+  const w = tw.w, lv = tw.lvNow, e = tw.stateNow, hold = sls.filter(x => x.key !== "TW50h");
+  const rows = sls.map(sl => `<tr><td><b>${esc(SHORT[sl.key])}</b></td><td class="r num">${pct(sl.w, 0)}</td><td class="r num">${M(sl.w)}</td>
+    <td>${sl.key === "TW50h" ? `<b>唯一看訊號的</b>：全倉／半倉／空手（下面那張表）` : `買了一直抱著，不看訊號；月初比例跑出 ${pct(sl.w * (1 - sl.band), 1)}–${pct(sl.w * (1 + sl.band), 1)} 才調回 ${pct(sl.w, 0)}`}</td></tr>`).join("");
+  const st = (name, cls, cond, act, v) => `<tr><td style="white-space:nowrap"><span class="chip ${cls}">${name}</span></td><td>${cond}</td><td><b>${act}</b></td><td class="r num">${v === 0 ? "0" : pct(w * v, 1)}<br><span class="muted">${M(w * v)}</span></td></tr>`;
+  // 現在在哪一格、下一步
+  let now = "";
+  if (lv) {
+    const dd = lv.dd, ddTxt = `離 60 日高點 <b class="num ${dd <= -0.15 ? "neg" : ""}">${spct(dd)}</b>`, maTxt = `20 日線 <b class="num">${fmt(lv.ma20, 2)}</b>（收盤 ${fmt(lv.c, 2)}，${lv.gap20 >= 0 ? "在線上" : "在線下"} ${spct(lv.gap20)}）`;
+    const next = e >= 1 ? `收盤跌到 <b class="num">${fmt(lv.stop, 2)}</b> 以下（60 日高 −15%）：還在 20 日線上 → <b>減成半倉</b>，同時跌破 20 日線 → <b>全出</b>。只是跌破 20 日線不會動。`
+      : e > 0 ? `收盤<b>跌破 20 日線</b>（約 <b class="num">${fmt(lv.ma20, 2)}</b>）→ <b>全出</b>；離高點回到 −15% 以內（收盤高於 <b class="num">${fmt(lv.stop, 2)}</b>）→ <b>補成全倉</b>。`
+      : `收盤<b>站上 20 日線</b>（約 <b class="num">${fmt(lv.ma20, 2)}</b>）→ 隔天開盤買進：${dd < -0.15 ? `現在離高點還在 −15% 以下，所以先買<b>半倉</b>，等回到 −15% 以內再補滿` : `離高點在 −15% 以內，所以買<b>全倉</b>`}。`;
+    now = `<div class="banner info small" style="margin-top:10px"><b>現在：00631L ${stateName(e)}</b>｜${ddTxt}｜${maTxt}<br>下一步：${next}</div>`;
+  }
+  const ex = `<ol class="rules small">
+    <li><b>全倉</b>（${M(w)}）。大跌一段，收盤離 60 日高點超過 −15%，但還在 20 日線上 → 隔天開盤<b>賣一半</b>（約 ${M(w / 2)}），錢留在台幣交割帳戶。</li>
+    <li><b>半倉</b>。繼續跌、收盤跌破 20 日線 → 隔天開盤<b>全賣</b>（再賣約 ${M(w / 2)}），整個部位（${M(w)}）都是現金，空手。</li>
+    <li><b>空手</b>。反彈、收盤站上 20 日線，但離高點還在 −15% 以下 → 隔天開盤<b>先買半倉</b>（約 ${M(w / 2)}）。</li>
+    <li><b>半倉</b>。回升到離高點 −15% 以內 → 隔天開盤<b>補成全倉</b>（再買約 ${M(w / 2)}）。回到第 1 步。</li></ol>`;
+  return `<div class="card" style="margin-top:12px"><h3>交易系統：一頁看懂（${esc(MAIN)}）</h3>
+    <div class="small">${hold.map(x => esc(SHORT[x.key])).join("、")} <b>買了就一直抱著</b>；只有 <b>00631L（${pct(w, 0)}）</b>看訊號，而且它有<b>三種狀態</b>：全倉、半倉、空手。半倉不是「分批買」，是規則的一部分：跌太深但還沒轉弱，先減一半；走強但還沒收復，先買一半。</div>
+    <div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>部位</th><th class="r">比例</th><th class="r" style="white-space:nowrap">${T ? "目標金額" : ""}</th><th>怎麼做</th></tr>${rows}</table></div>
+    <h4 style="margin:12px 0 4px">00631L 的全倉／半倉／空手</h4>
+    <div class="muted small">兩個條件：<b>回撤</b>＝收盤 ÷ 最近 60 個交易日最高收盤 − 1（跌超過 15% 叫「深回撤」）；<b>20 日線</b>＝最近 20 天收盤平均。都用還原價，收盤後（14:30 以後）判斷，隔天開盤才下單。</div>
+    <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>現在</th><th>收盤時的狀況</th><th>做什麼</th><th class="r">00631L 占總資金</th></tr>
+      ${st("空手", "flat", "站上 20 日線，離 60 日高點跌幅在 15% 以內", "買進全倉", 1)}
+      ${st("空手", "flat", "站上 20 日線，但離高點仍跌超過 15%", "買進半倉", .5)}
+      ${st("空手", "flat", "沒站上 20 日線", "不動，繼續空手", 0)}
+      ${st("全倉", "long", "沒有跌超過 15%", "不動（只跌破 20 日線<b>不會</b>出場）", 1)}
+      ${st("全倉", "long", "離高點跌超過 15%，還在 20 日線上", "賣一半 → 半倉", .5)}
+      ${st("全倉", "long", "離高點跌超過 15%，且跌破 20 日線", "全賣 → 空手", 0)}
+      ${st("半倉", "half", "還在 20 日線上，離高點仍跌超過 15%", "不動，維持半倉", .5)}
+      ${st("半倉", "half", "離高點回到 15% 以內", "買到全倉", 1)}
+      ${st("半倉", "half", "跌破 20 日線", "全賣 → 空手", 0)}</table></div>
+    ${now}
+    <h4 style="margin:12px 0 4px">一輪大跌通常這樣走（金額照你現在的總資金算）</h4>${ex}
+    <ul class="rules small"><li><b>賣出和買進的錢</b>：賣掉的錢留在台幣交割帳戶，只用來等 00631L 再進場，<b>不要拿去買其他部位</b>。</li>
+      <li><b>每月第一個交易日</b>：只檢查比例。哪個部位跑出上表的範圍（00631L 容許 ±${pct(tw.band, 0)}、其他容許 ±${pct(hold[0] ? hold[0].band : .15, 0)}，都是相對目標），就只調那個回目標；都在範圍內就什麼都不做。</li>
+      <li><b>每年一月</b>：領錢月，照「提領」頁的規則；領錢時優先從超出比例最多的部位拿，不要動 00631L 等進場的現金。</li>
+      <li><b>其他日子</b>：什麼都不用做。總覽出現紅色橫幅（只有 00631L 會有）才動。</li>
+      <li class="muted">邊界情況：半倉時，如果同一天「離高點回到 −15% 以內」又「跌破 20 日線」，結果可能是全出或全倉，要看前一天的內部狀態（很少發生）。回測和網頁用同一套程式，以總覽顯示的狀態為準。</li></ul></div>`;
 }
 // 怎麼操作：每個部位怎麼在元大下單（依組合的部位自動產生，換主角不用改）
 function opsCard(sls, title = "怎麼操作（元大證券 App）") {
@@ -1306,7 +1352,7 @@ function sleeveCard(sl, C, H) {
   let rules = "", meter = "";
   if (sl.key === "TW50h") {
     rules = `<ul class="rules">
-      <li><b>進場</b>：空手時，00631L 收盤<b>站上 20 日均線</b> → 隔天開盤買 ${pct(sl.w, 0)} 的錢。</li>
+      <li><b>進場</b>：空手時，00631L 收盤<b>站上 20 日均線</b> → 隔天開盤買。離 60 日高點在 −15% 以內買<b>全倉</b>（${pct(sl.w, 0)} 的錢）；還比高點低超過 15%，先買<b>半倉</b>（${pct(sl.w / 2, 1)}），回到 −15% 以內再補滿。</li>
       <li>算法：<b>回撤</b> ＝ 收盤 ÷ 最近 60 個交易日最高收盤 − 1；<b>20 日線</b> ＝ 最近 20 天收盤平均。都用還原價。</li>
       <li><b>減半</b>：收盤比<b>最近 60 天最高收盤低超過 15%</b>，但還在 20 日線上 → 只留一半。</li>
       <li><b>出場</b>：收盤比 60 日高低超過 15%，<b>而且</b>跌破 20 日線 → 隔天開盤全賣。</li>
