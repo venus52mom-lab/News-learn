@@ -67,10 +67,23 @@ def month_starts(k):
     return out
 
 
-def get(url, timeout=25):
+HOST_FAIL = {}          # 這次執行中每個網站失敗幾次：滿 3 次就跳過，不再每個商品都卡逾時
+T_START = time.time()
+BUDGET = 9 * 60        # 抓資料最多 9 分鐘；超過就只用已經抓到的，避免整個排程逾時
+
+
+def get(url, timeout=15):
+    host = urllib.parse.urlparse(url).netloc
+    if HOST_FAIL.get(host, 0) >= 3:
+        raise RuntimeError(f"{host} 這次連不上，先跳過")
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except Exception as e:
+        if "404" not in str(e):
+            HOST_FAIL[host] = HOST_FAIL.get(host, 0) + 1
+        raise
 
 
 def yahoo(sym):
@@ -94,6 +107,8 @@ def yahoo(sym):
                 return out
             except Exception as e:
                 last = e
+                if "先跳過" in str(e):
+                    break
                 time.sleep(8 if "429" in str(e) else 3)
     raise RuntimeError(f"Yahoo：{last}")
 
@@ -261,6 +276,100 @@ def twse_mis(code):
     return {f"{d[:4]}-{d[4:6]}-{d[6:]}": (float(z), float(z))}
 
 
+def yahoo_spark(sym):
+    """Yahoo 另一個介面（spark）：跟 chart 不同伺服器路徑，chart 被擋時常常還能用；只有收盤價"""
+    last = None
+    for host in ("query2", "query1"):
+        try:
+            j = json.loads(get(f"https://{host}.finance.yahoo.com/v7/finance/spark?symbols={urllib.parse.quote(sym)}&range=6mo&interval=1d"))
+            r = j["spark"]["result"][0]["response"][0]
+            off = r["meta"].get("gmtoffset", 0)
+            out = {}
+            for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]):
+                if c is not None:
+                    out[datetime.fromtimestamp(t + off, timezone.utc).strftime("%Y-%m-%d")] = (float(c), float(c))
+            if len(out) >= 20:
+                return out
+            last = "資料太少"
+        except Exception as e:
+            last = e
+    raise RuntimeError(f"Yahoo spark：{last}")
+
+
+_TWSE_ALL = {}
+def twse_openapi(code):
+    """證交所 OpenAPI：最新一個交易日「全部股票」的收盤（一次抓、所有台股共用）"""
+    if "rows" not in _TWSE_ALL:
+        _TWSE_ALL["rows"] = {r["Code"]: r for r in json.loads(get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"))}
+    r = _TWSE_ALL["rows"].get(code)
+    if not r or not r.get("ClosingPrice"):
+        raise RuntimeError("沒有這檔")
+    d = r["Date"]; y = int(d[:-4]) + 1911
+    c = float(r["ClosingPrice"].replace(",", ""))
+    return {f"{y}-{d[-4:-2]}-{d[-2:]}": (c, c)}
+
+
+_MI = {}
+def twse_day(dt):
+    """證交所「每日收盤行情」：指定日期的全部股票＋加權指數（補某一天漏掉的資料用）；休市回傳空的"""
+    k = dt.strftime("%Y%m%d")
+    if k not in _MI:
+        j = json.loads(get(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={k}&type=ALLBUT0999&response=json"))
+        rows = {}
+        if j.get("stat") == "OK":
+            for t in j.get("tables") or []:
+                f = t.get("fields") or []
+                if "證券代號" in f and "收盤價" in f:
+                    i = f.index("收盤價")
+                    for r in t.get("data") or []:
+                        try: rows[r[0]] = float(r[i].replace(",", ""))
+                        except Exception: pass
+                elif "指數" in f and "收盤指數" in f:
+                    for r in t.get("data") or []:
+                        if r[0] == "發行量加權股價指數":
+                            try: rows["TWII"] = float(r[f.index("收盤指數")].replace(",", ""))
+                            except Exception: pass
+        _MI[k] = rows
+        time.sleep(1)
+    return _MI[k]
+
+
+def yahoo_tw(code):
+    """Yahoo 奇摩股市（台灣）的日線：跟美國 Yahoo 是不同伺服器"""
+    txt = get(f"https://tw.quote.finance.yahoo.net/quote/q?type=ta&perd=d&mkt=10&sym={code}&v=1&callback=").decode("utf-8", "ignore")
+    j = json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
+    out = {}
+    for r in j.get("ta") or []:
+        t = str(r["t"]); out[f"{t[:4]}-{t[4:6]}-{t[6:8]}"] = (float(r["c"]), float(r["c"]))
+    if len(out) < 20:
+        raise RuntimeError("Yahoo 台灣資料太少")
+    return out
+
+
+def cboe(sym):
+    """Cboe 延遲報價：只有最新一天的收盤，拿來補最新一天"""
+    j = json.loads(get(f"https://cdn.cboe.com/api/global/delayed_quotes/quotes/{sym}.json"))["data"]
+    t = j.get("last_trade_time") or ""
+    c = j.get("close") or j.get("current_price")
+    if not t or not c:
+        raise RuntimeError("沒有收盤價")
+    if t[11:16] and t[11:16] < "16:00":
+        raise RuntimeError("盤中，還沒收盤")
+    return {t[:10]: (float(c), float(c))}
+
+
+def fred_irx(_):
+    """聯準會 FRED：美國 3 個月國庫券利率（DTB3），Yahoo ^IRX 抓不到時用"""
+    txt = get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3").decode()
+    out = {}
+    for row in list(csv.reader(io.StringIO(txt)))[1:]:
+        try: out[row[0]] = (float(row[1]), float(row[1]))
+        except Exception: pass
+    if len(out) < 20:
+        raise RuntimeError("FRED 資料太少")
+    return out
+
+
 def finmind_fx(_):
     start = (date.today() - timedelta(days=200)).isoformat()
     j = json.loads(get(f"https://api.finmindtrade.com/api/v4/data?dataset=TaiwanExchangeRate&data_id=USD&start_date={start}"))
@@ -298,28 +407,28 @@ def fetch_all():
     """每一個商品至少 3 個來源：依序試，第一個成功的為主；如果主來源最新日期比應有的舊，再用下一個來源補最新幾天"""
     cache = load_cache()
     status = {}
+    SRCS = {}
     for k, (ysym, ssym, tcode, mkt) in SYMS.items():
         srcs = [("Yahoo", yahoo, ysym), ("Stooq", stooq, ssym), ("證交所", twse, tcode)]
         if mkt == "TW" and tcode:
-            srcs.append(("FinMind", finmind_tw, tcode))
-            srcs.append(("證交所即時", twse_mis, tcode))
+            srcs += [("FinMind", finmind_tw, tcode), ("證交所 OpenAPI", twse_openapi, tcode), ("Yahoo 台灣", yahoo_tw, tcode),
+                     ("Yahoo spark", yahoo_spark, ysym), ("證交所即時", twse_mis, tcode), ("CNBC", cnbc, tcode + "-TW")]
         if mkt == "US" and ssym:
-            srcs.append(("Nasdaq", nasdaq, k))
-            srcs.append(("FinMind", finmind_us, ysym))
-            srcs.append(("CNBC", cnbc, ysym))
+            srcs += [("Nasdaq", nasdaq, k), ("FinMind", finmind_us, ysym), ("Yahoo spark", yahoo_spark, ysym), ("CNBC", cnbc, ysym), ("Cboe", cboe, ysym)]
         if k == "FX":
-            srcs.append(("FinMind", finmind_fx, k))
-            srcs.append(("台灣銀行", bot_fx, k))
-            srcs.append(("匯率 API", fx_api, k))
+            srcs += [("FinMind", finmind_fx, k), ("台灣銀行", bot_fx, k), ("Yahoo spark", yahoo_spark, ysym), ("匯率 API", fx_api, k)]
         if k == "TWII":
-            srcs.append(("證交所", twse_index, k))
-            srcs.append(("FinMind", finmind_taiex, k))
+            srcs += [("證交所", twse_index, k), ("FinMind", finmind_taiex, k), ("Yahoo spark", yahoo_spark, ysym)]
+        if k == "IRX":
+            srcs += [("Yahoo spark", yahoo_spark, ysym), ("FRED", fred_irx, k)]
         srcs = [x for x in srcs if x[2]]
         old = cache.get(k, {"d": [], "c": [], "a": []})
         merged = {d: (c, a) for d, c, a in zip(old["d"], old["c"], old["a"])}
         want = expected_last(mkt)
         used, errs = [], []
         for nm, fn, arg in srcs:
+            if used and time.time() - T_START > BUDGET:
+                errs.append(f"{nm}：時間到，沒試"); continue
             try:
                 got = fn(arg)
             except Exception as e:
@@ -337,13 +446,18 @@ def fetch_all():
                 merged.update({d: v for d, v in got.items() if d not in merged})   # 備用：只補缺的日子
             used.append(nm)
             last = max(merged) if merged else ""
-            if (not want or last >= want or len(used) >= 4) and (len(merged) >= 300 or len(used) >= 4):   # 歷史太短（例如新加的商品、Yahoo 沒抓到）就再用下一個來源補長
+            if (not want or last >= want) and (len(merged) >= 300 or len(used) >= 4):   # 歷史太短（例如新加的商品、Yahoo 沒抓到）就再用下一個來源補長
                 break
         ds = sorted(merged)[-1400:]
         cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}   # 4 位小數：檔案小一半
+        SRCS[k] = srcs
         status[k] = {"ok": bool(used), "src": "＋".join(used) if used else None, "srcs": [x[0] for x in srcs], "last": ds[-1] if ds else None,
                      "err": errs if not used else [], "mkt": mkt}
         time.sleep(1.5)
+    try:
+        backfill(cache, status, SRCS)
+    except Exception as e:
+        print("回補失敗", e, file=sys.stderr)
     for k, lev in (("00631L", 2), ("0050", 1)):
         try:
             sp = split_guard(cache, k, lev)
@@ -353,6 +467,59 @@ def fetch_all():
             print("split_guard", k, e, file=sys.stderr)
     json.dump(cache, open(CACHE, "w"), separators=(",", ":"))
     return cache, status
+
+
+def backfill(cache, status, SRCS, days=90):
+    """回補：同市場別的商品有、這檔沒有的交易日（最近 90 天）→ 台股用證交所「每日收盤行情」逐日補；美股、匯率用還沒用過的來源補"""
+    for mkt, peers in PEERS.items():
+        U = set()
+        for p in peers:
+            U |= set((cache.get(p) or {"d": []})["d"][-(days + 10):])
+        U = sorted(U)[-days:]
+        for k in [x for x in SYMS if SYMS[x][3] == mkt]:
+            o = cache.get(k)
+            if not o or not o["d"]:
+                continue
+            have = set(o["d"])
+            miss = [d for d in U if d >= o["d"][0] and d not in have and d not in NO_TRADE.get(k, ())]
+            if not miss:
+                continue
+            merged = {d: (c, a) for d, c, a in zip(o["d"], o["c"], o["a"])}
+            got_any = []
+            for d in miss:
+                if time.time() - T_START > BUDGET + 120:
+                    break
+                v = None
+                if mkt == "TW":
+                    try:
+                        v = twse_day(date.fromisoformat(d)).get(SYMS[k][2] or k)
+                    except Exception as e:
+                        print("回補", k, d, e, file=sys.stderr)
+                if v:
+                    prev = max([x for x in merged if x < d], default=None)
+                    ratio = merged[prev][1] / merged[prev][0] if prev else 1
+                    merged[d] = (v, v * ratio); got_any.append(d)
+            left = [d for d in miss if d not in merged]
+            if left:   # 還缺：把這檔其他來源再試一次，只補缺的日子
+                for nm, fn, arg in SRCS.get(k, []):
+                    if not left or time.time() - T_START > BUDGET + 120:
+                        break
+                    try:
+                        g = fn(arg)
+                    except Exception:
+                        continue
+                    for d in list(left):
+                        if d in g:
+                            prev = max([x for x in merged if x < d], default=None)
+                            ratio = merged[prev][1] / merged[prev][0] if prev else 1
+                            merged[d] = (g[d][0], g[d][0] * ratio); got_any.append(d); left.remove(d)
+            if got_any:
+                ds = sorted(merged)[-1400:]
+                cache[k] = {"d": ds, "c": [round(merged[d][0], 4) for d in ds], "a": [round(merged[d][1], 4) for d in ds]}
+                status[k]["last"] = ds[-1]
+                status[k]["filled"] = sorted(got_any)
+                status[k]["src"] = (status[k].get("src") or "") + "＋回補"
+            print(f"回補 {k}：缺 {len(miss)} 天，補到 {len(got_any)} 天" + (f"，還缺 {left}" if left else ""), flush=True)
 
 
 def split_guard(cache, k, lev):
@@ -725,7 +892,7 @@ def data_check(cache, status, k, window=260):
     U = sorted(U)
     lo = U[-window] if len(U) >= window else (U[0] if U else "9999")
     first = own["d"][0] if own["d"] else "9999"
-    miss = [d for d in U if d >= lo and d >= first and d not in ds and d not in NO_TRADE.get(sym, ())]
+    miss = [d for d in U if d >= lo and d >= first and d not in ds and d not in NO_TRADE.get(k, ())]
     peer_last = U[-1] if U else None
     maybe = []
     if mkt in ("TW", "US") and U:
@@ -744,7 +911,11 @@ def data_check(cache, status, k, window=260):
 def main():
     cache, status = fetch_all()
     now = datetime.now(TW)
-    out = {"made": now.strftime("%Y-%m-%d %H:%M"), "made_ts": int(now.timestamp()), "status": status, "fx": None, "combos": [], "crypto": crypto_check(), "px": {}, "tg": bool(os.environ.get("TG_TOKEN") and os.environ.get("TG_CHAT"))}
+    out = {"made": now.strftime("%Y-%m-%d %H:%M"), "made_ts": int(now.timestamp()), "status": status, "fx": None, "combos": [], "crypto": None, "px": {}, "tg": bool(os.environ.get("TG_TOKEN") and os.environ.get("TG_CHAT"))}
+    try:
+        out["crypto"] = crypto_check()
+    except Exception as e:
+        print("crypto_check", e, file=sys.stderr)
     fxs = cache.get("FX", {}).get("c") or []
     out["fx"] = fxs[-1] if fxs else None
     for k in ("00631L", "0050", "2330", "0056", "TQQQ", "GLDM", "GLD", "QQQ", "TWII", "SOXL"):
@@ -761,23 +932,37 @@ def main():
         out["health"] = probe_sources()
     except Exception as e:
         out["health"] = {}
+    def safe_check(k):
+        try:
+            return data_check(cache, status, k)
+        except Exception as e:   # 檢查本身出錯也不要讓整個更新停掉
+            print("data_check", k, e, file=sys.stderr)
+            st = status.get(k) or {}
+            return {"sym": k, "src": st.get("src"), "srcs": [], "ok": bool(st.get("ok")), "last": st.get("last"), "peer_last": None, "behind": False, "miss": [], "maybe": [], "err": [f"檢查出錯：{e}"]}
+    data_check_ = safe_check
     out["data"] = {
-        "TW50h": [("訊號＋下單", data_check(cache, status, "00631L")), ("0050 暫放", data_check(cache, status, "0050"))],
-        "TQQQ200": [("訊號（QQQ）", data_check(cache, status, "QQQ")), ("下單價格", data_check(cache, status, "TQQQ")), ("匯率", data_check(cache, status, "FX"))],
-        "GOLD": [("下單價格（GLDM）", data_check(cache, status, "GLDM")), ("紙上模擬用（GLD）", data_check(cache, status, "GLD")), ("匯率", data_check(cache, status, "FX"))],
-        "QQQh": [("下單價格（QQQ）", data_check(cache, status, "QQQ")), ("匯率", data_check(cache, status, "FX"))],
-        "T50h": [("下單價格（0050）", data_check(cache, status, "0050"))],
-        "TSMCh": [("下單價格（台積電 2330）", data_check(cache, status, "2330"))],
-        "OTHER": [("美元現金利率（只影響紙上模擬）", data_check(cache, status, "IRX"))],
+        "TW50h": [("訊號＋下單", data_check_("00631L")), ("0050 暫放", data_check_("0050"))],
+        "TQQQ200": [("訊號（QQQ）", data_check_("QQQ")), ("下單價格", data_check_("TQQQ")), ("匯率", data_check_("FX"))],
+        "GOLD": [("下單價格（GLDM）", data_check_("GLDM")), ("紙上模擬用（GLD）", data_check_("GLD")), ("匯率", data_check_("FX"))],
+        "QQQh": [("下單價格（QQQ）", data_check_("QQQ")), ("匯率", data_check_("FX"))],
+        "T50h": [("下單價格（0050）", data_check_("0050"))],
+        "TSMCh": [("下單價格（台積電 2330）", data_check_("2330"))],
+        "OTHER": [("美元現金利率（只影響紙上模擬）", data_check_("IRX"))],
     }
     out["data"] = {k: [{"role": r, **v} for r, v in L] for k, L in out["data"].items()}
     # 比較圖：0050、0056 還原價（含配息），最近 400 天
     out["bench"] = {}
-    for k in ("00631L", "0050", "0056", "QQQ", "TQQQ", "2330"):
-        s_ = cache.get(k) or {}
-        if s_.get("d"):
-            out["bench"][k] = [[d, round(a, 4)] for d, a in zip(s_["d"][-400:], s_["a"][-400:])]
+    try:
+        for k in ("00631L", "0050", "0056", "QQQ", "TQQQ", "2330"):
+            s_ = cache.get(k) or {}
+            if s_.get("d"):
+                out["bench"][k] = [[d, round(a, 4)] for d, a in zip(s_["d"][-400:], s_["a"][-400:])]
+    except Exception as e:
+        print("bench", e, file=sys.stderr)
     json.dump(out, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"))
+    print(f"抓資料共 {time.time() - T_START:.0f} 秒；連不上的網站：{ {h: n for h, n in HOST_FAIL.items() if n} or '無'}")
+    for k, v in status.items():
+        print(f"  {k:7s} 最新 {v.get('last')}  來源 {v.get('src')}" + (f"  回補 {v['filled']}" if v.get("filled") else ""))
     try:
         telegram(alerts(out))
     except Exception as e:

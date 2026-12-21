@@ -1082,6 +1082,52 @@ async function renderUse() {
     <div class="card" style="margin-top:12px"><h3>結論</h3><div class="small">照現在的用法：儲存庫空間可以用 <b>${yrs != null ? fmt(yrs, 0) : "很多"} 年</b>以上；自動更新免費不限；網站流量用不到 1%；交易紀錄放在手機裡，不佔 GitHub。唯一要注意的是<b>定期備份交易紀錄</b>。</div></div>`;
 }
 
+
+// 下一個交易日要下的單：每個部位買／賣／不動、金額、股數、帳戶（總覽最上面）
+function firstBizOfMonth(d) { const x = new Date(d.slice(0, 8) + "01T12:00:00"); while (!x.getDay() || x.getDay() === 6) x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10) === d; }
+function nextOrdersCard(sls, C, H, sig) {
+  const T = nextTradeDay(), monthly = firstBizOfMonth(T);
+  const sigKeys = new Map(sig.map(s => [s.sl.key, s]));
+  let RP = null; try { RP = H ? rebalPlan(sls, C, H) : null; } catch (e) { RP = null; }
+  const rows = []; let twBuy = 0, usBuy = 0, twSell = 0, usSell = 0;
+  for (const sl of sls) {
+    const P = priceOf(sl), us = ACCT[sl.key] === "us";
+    const tgt = C.total * sl.w * sl.stateNow, cur = H ? (H.v[sl.key] || 0) : null;
+    const band = sl.band ?? (sl.kind === "hold" ? 0.15 : 0.08);
+    const s = sigKeys.get(sl.key);
+    let d = 0, why = "";
+    if (s && !s.acked) {
+      d = H ? tgt - cur : C.total * sl.w * (s.ch.to - s.ch.from);
+      why = `訊號：${stateName(s.ch.from)} → ${stateName(s.ch.to)}`;
+    } else if (RP && RP.out.find(o => o.sl.key === sl.key && o.hit)) {
+      const o = RP.out.find(o => o.sl.key === sl.key);
+      if (monthly) { d = RP.trades.filter(x => x.key === sl.key && !x.cashOnly).reduce((a, x) => a + x.amt, 0); why = `每月檢查：偏離 ${spct(o.dev)}，超出容許範圍`; }
+      else why = `偏離 ${spct(o.dev)}，等每月第一個交易日再調`;
+    } else if (H && sl.stateNow === 0 && cur > 3000) { d = -cur; why = "訊號是空手，但你還有持股"; }
+    else why = sl.kind === "hold" ? "長抱，照原本持有" : `${stateName(sl.stateNow)}，沒有新訊號`;
+    if (Math.abs(d) < Math.max(3000, tgt * 0.02)) d = 0;
+    const sh = d ? Math.floor(Math.abs(toShares(sl, Math.abs(d)) || 0)) : 0;
+    if (d > 0) { if (us) usBuy += d; else twBuy += d; } else if (d < 0) { if (us) usSell -= d; else twSell -= d; }
+    const shTxt = !sh ? "" : us ? `${fmt(sh)} 股` : sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ＋ 零股 ${sh % 1000} 股` : ""}` : `零股 ${sh} 股`;
+    rows.push(`<tr><td><b>${esc(SHORT[sl.key] || sl.name)}</b><div class="muted small">${esc(why)}</div></td>
+      <td><span class="chip ${d > 0 ? "long" : d < 0 ? "flat" : ""}" style="white-space:nowrap">${d > 0 ? "買進" : d < 0 ? "賣出" : "不動"}</span></td>
+      <td class="num r" style="white-space:nowrap">${d ? `<b>${wan(Math.abs(d))}</b>` : "—"}</td>
+      <td class="num small">${shTxt ? `${shTxt}<div class="muted">@ ${fmt(P.p, 2)}${P.ccy === "美元" ? " 美元" : ""}</div>` : "—"}</td>
+      <td class="small">${d ? (us ? `元大複委託，${md(T)} 白天預約、晚上成交` : `元大證券，${md(T)} 9:00 開盤`) : ""}</td></tr>`);
+  }
+  const any = twBuy + usBuy + twSell + usSell > 0;
+  const money = [];
+  if (twBuy) money.push(`台股要買 <b class="num">${wan(twBuy)}</b>：下單前元大交割帳戶要有這筆錢（T+2 扣款）`);
+  if (usBuy) money.push(`複委託要買 <b class="num">${wan(usBuy)}</b>：台幣扣款，帳戶多留 1%（約 <b class="num">${wan(usBuy * 1.01)}</b>）`);
+  if (H && twBuy > (H.v.cash || 0) * 1.02 + twSell) money.push(`<span class="neg">⚠ 你記錄的台幣現金只有 ${wan(H.v.cash || 0)}，不夠買 ${wan(twBuy)}；先買得起的部分，詳細看下面「今天要做什麼」</span>`);
+  if (twSell || usSell) money.push(`賣出約 <b class="num">${wan(twSell + usSell)}</b>：台股 T+2、複委託約 T+2～T+3 錢才進帳`);
+  return `<div class="card" style="margin-top:12px;border:2px solid ${any ? "var(--neg, #c33)" : "var(--line)"}">
+    <h3>📋 下一個交易日 ${md(T)} 要下的單</h3>
+    <div class="small">${any ? "照下面金額下單。股數是用最新收盤價估的，開盤價不同時以<b>金額</b>為準。" : "<b>全部不用動。</b>"}${monthly ? " 這天是<b>每月第一個交易日</b>，有做偏離檢查。" : ""}</div>
+    <div class="tw" style="margin-top:8px"><table class="tbl small"><tr><th>部位</th><th>動作</th><th class="r">金額（台幣）</th><th class="r">約幾股</th><th>在哪下單</th></tr>${rows.join("")}</table></div>
+    ${money.length ? `<div class="small" style="margin-top:8px">${money.join("<br>")}</div>` : ""}
+    <div class="muted small" style="margin-top:6px">金額依據：${esc(C.from)}，總資金 ${wan(C.total)}。${H ? "" : "還沒填持股，所以只算「訊號要變動的部分」；到「主角」頁填持股，就會改成「目標 − 你現在有的」。"}下完單到總覽的訊號橫幅按「我已經下單了」。</div></div>`;
+}
 /* ---------------- 總覽 ---------------- */
 function renderHome() {
   const el = $("#p-home");
@@ -1091,6 +1137,7 @@ function renderHome() {
   const sig = newSignals(sls);
   const st = staleList();
   let h = fallbackBanner() + signalCard(sls);
+  h += nextOrdersCard(sls, C, H, sig);
   // 1) 新訊號：大橫幅（依持股算要買賣多少）
   for (const s of sig) {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
