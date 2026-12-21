@@ -210,12 +210,15 @@ function holdings() {
   v.total = v.TW50h + v.T50h + v.TSMCh + v.QQQh + v.TQQQ200 + v.GOLD + v.cash;
   return { h, v, L };
 }
+function capInit() { return +LS.get("cap", 0) || 6_000_000; }   // 總覽設定的「初始投入總金額」，各頁的本金預設都跟它
 function capital() {
   const H = holdings();
+  const c0 = +LS.get("cap", 0);
+  if (c0 && LS.get("cap_force", true) !== false) return { total: c0, from: "你在總覽設定的初始投入總金額" };
   if (H && H.v.total > 0) return { total: H.v.total, from: H.L ? "你的交易紀錄（持股市值＋剩下的現金）" : "你輸入的持股" };
   const c = LS.get("cap", null);
   if (c) return { total: c, from: "你輸入的本金" };
-  return { total: 1_000_000, from: "範例 100 萬（到「主角」頁輸入你的持股，數字會變成你的）" };
+  return { total: 6_000_000, from: "預設 600 萬（在總覽最上面可以改）" };
 }
 function priceOf(sl) {
   if (sl.key === "TW50h") return { p: px("00631L"), ccy: "元", unit: "股", sym: "00631L" };
@@ -519,7 +522,7 @@ function planList(sel, mine) {
     <div class="grid g2" style="margin-top:8px">${old.sort((a, b) => (PLANS[b].star - PLANS[a].star) || a.localeCompare(b)).map(planCardBtn).join("")}</div></details>`;
 }
 function bindPlanList(el, rerender) { el.querySelectorAll("[data-pv]").forEach(b => b.addEventListener("click", () => { LS.set("planview2", b.dataset.pv); rerender(); })); }
-function pkCap() { return +LS.get("pk_cap", 6_000_000) || 6_000_000; }
+function pkCap() { return +LS.get("pk_cap", 0) || capInit(); }
 // 保守估計（逐年翻牌的誤差範圍；以 600 萬算，其他金額照比例）：[最可能, 一半機會下緣, 上緣]
 const PK_CONS = { nw10: [136000, 74000, 212000], nw20: [320000, 130000, 660000], nw30: [833000, 237000, 2370000], safe: [49000, 29000, 67000], lb10: [122000, null, null], lb20: [240000, 90000, 540000], lb30: [560000, 120000, 1800000], safe84: [63000, 36000, 86000], lb84_10: [131000, 72000, 204000], lb84_20: [252000, 107000, 520000], lb84_30: [572000, 172000, 1682000], cagr: [.14, .095, .18] };
 const PK_WD = {
@@ -1128,6 +1131,26 @@ function nextOrdersCard(sls, C, H, sig) {
     ${money.length ? `<div class="small" style="margin-top:8px">${money.join("<br>")}</div>` : ""}
     <div class="muted small" style="margin-top:6px">金額依據：${esc(C.from)}，總資金 ${wan(C.total)}。${H ? "" : "還沒填持股，所以只算「訊號要變動的部分」；到「主角」頁填持股，就會改成「目標 − 你現在有的」。"}下完單到總覽的訊號橫幅按「我已經下單了」。</div></div>`;
 }
+
+// 總覽最上面：初始投入總金額（所有部位、下單金額、計劃書、提領頁的本金都跟它）
+function capCard(sls, C, H) {
+  const v = +LS.get("cap", 0) || 6_000_000, force = LS.get("cap_force", true) !== false;
+  const rows = sls.map(sl => `<tr><td>${esc(SHORT[sl.key] || sl.name)}</td><td class="r num">${Math.round(sl.w * 100)}%</td><td class="r num"><b>${wan(v * sl.w)}</b></td><td class="r num">${wan(v * sl.w * sl.stateNow)}</td><td class="small">${sl.kind === "hold" ? "長抱" : stateName(sl.stateNow) + (sl.stateNow < 1 ? `，其餘 ${wan(v * sl.w * (1 - sl.stateNow))} 留現金等訊號` : "")}</td></tr>`).join("");
+  return `<div class="card" style="margin-top:12px"><h3>💰 初始投入總金額</h3>
+    <form id="cap-home" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
+      <label class="f" style="min-width:0">台幣<input name="cap" type="number" inputmode="numeric" step="10000" min="0" value="${v}" style="max-width:12em"></label>
+      <button class="btn sm" type="submit">套用</button><span class="muted small">＝ ${wan(v)}</span></form>
+    <div class="tw" style="margin-top:8px"><table class="tbl small"><tr><th>部位</th><th class="r">比例</th><th class="r">分到的錢</th><th class="r">現在該投入</th><th>狀態</th></tr>${rows}</table></div>
+    <div class="muted small" style="margin-top:6px">改了按「套用」：下面的下單金額、「主角」頁、計劃書、提領頁的本金都會跟著變。
+      ${H ? (force ? `目前用這個金額算。<a href="#" id="cap-use-hold">改用你填的持股市值（${wan(H.v.total)}）算</a>` : `目前用你填的持股市值 ${wan(H.v.total)} 算。<a href="#" id="cap-use-init">改回用初始投入總金額算</a>`) : ""}</div></div>`;
+}
+function bindCapCard() {
+  const f = $("#cap-home"); if (!f) return;
+  f.addEventListener("submit", e => { e.preventDefault(); const v = Math.round(+new FormData(f).get("cap") || 0); if (!(v > 0)) return;
+    LS.set("cap", v); LS.set("cap_force", true); LS.set("pk_cap", v); LS.set("wd2", { ...(LS.get("wd2", {}) || {}), cap: v }); LS.set("calc", { ...(LS.get("calc", {}) || {}), cap: v }); renderHome(); });
+  const a = $("#cap-use-hold"); if (a) a.addEventListener("click", e => { e.preventDefault(); LS.set("cap_force", false); renderHome(); });
+  const b = $("#cap-use-init"); if (b) b.addEventListener("click", e => { e.preventDefault(); LS.set("cap_force", true); renderHome(); });
+}
 /* ---------------- 總覽 ---------------- */
 function renderHome() {
   const el = $("#p-home");
@@ -1137,7 +1160,7 @@ function renderHome() {
   const sig = newSignals(sls);
   const st = staleList();
   let h = fallbackBanner() + signalCard(sls);
-  h += nextOrdersCard(sls, C, H, sig);
+  h += capCard(sls, C, H) + nextOrdersCard(sls, C, H, sig);
   // 1) 新訊號：大橫幅（依持股算要買賣多少）
   for (const s of sig) {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
@@ -1201,6 +1224,7 @@ function renderHome() {
   h += compareCard("home");
   el.innerHTML = h;
   el.querySelectorAll("[data-ack]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.ack] = 1; LS.set("ack", a); renderHome(); }));
+  bindCapCard();
   bindPlan(renderHome);
   $("#b-home").hidden = !sig.some(s => !s.acked);
   drawCompare("home");
@@ -1557,7 +1581,7 @@ function emergencyCard(C) {
 /* ---------------- 提領 ---------------- */
 function renderWd() {
   const el = $("#p-wd"); const W = STAT.wd;
-  const cfg = Object.assign({ cap: 6_000_000, start: today(), delay: 60, pick: "cons" }, LS.get("wd2", {}));
+  const cfg = Object.assign({ cap: capInit(), start: today(), delay: 60, pick: "cons" }, LS.get("wd2", {}));
   const scen = W.scen.reduce((a, s) => (a[s.delay] = s, a), {});
   const cap = +cfg.cap || 0;
   const S = scen[cfg.delay];
@@ -1880,7 +1904,7 @@ function calcRun(o) {
   return { safe, med, lbSafe: look(safe), lbMed: look(med), nw, mine };
 }
 function calcCard() {
-  const c = Object.assign({ cap: 5_000_000, delay: 60, yrs: 10, W: "", N: 2000, blk: 12, keepP: 90, ruinP: 1 }, LS.get("calc", {}));
+  const c = Object.assign({ cap: capInit(), delay: 60, yrs: 10, W: "", N: 2000, blk: 12, keepP: 90, ruinP: 1 }, LS.get("calc", {}));
   return `<div class="card" style="margin-top:12px" id="calc-card"><h3>自己帶數字算（在你的手機／電腦上跑平行宇宙）</h3>
     <div class="muted small">用${esc(MAIN)} 20 年（${(STAT.bm.nc_K || STAT.bm.nc_J || STAT.bm.nc_B).length} 個月）的回測月報酬，照下面的設定重組出平行宇宙，算法跟上面的表一樣。改數字後按「計算」，大約 1–5 秒。</div>
     <form id="calc-f" class="grid g4" style="margin-top:8px">
