@@ -155,6 +155,10 @@ mark{background:#ffe066;color:#111;border-radius:3px;padding:0 1px}
 .flip{position:absolute;right:10px;top:10px;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center}
 .flip svg{width:18px;height:18px}
 .pvw{position:relative}
+.pvw.sm{width:96px;margin:0 0 8px auto}
+.pvw.sm #pv{max-height:128px;border-radius:10px;margin:0}
+.pvw.sm .flip{width:28px;height:28px;right:4px;top:4px}
+.pvw.off{position:fixed;left:-9999px;top:0;width:4px;height:4px;opacity:0;pointer-events:none}
 .langs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:50vh;overflow-y:auto}
 .langs button{padding:12px 6px;border-radius:12px;background:var(--pill);font-size:15px;font-weight:600}
 .langs button.on{background:var(--green);color:#fff}
@@ -222,7 +226,7 @@ let toastT;
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2400)};
 
 /* ---------- 設定 ---------- */
-const S={model:'Xenova/whisper-base',sttLang:'zh',spoken:['zh','en'],tlBtns:['en','zh-TW'],blackRec:false};
+const S={model:'Xenova/whisper-base',sttLang:'zh',spoken:['zh','en'],tlBtns:['en','zh-TW'],blackRec:false,pvSize:'big'};
 const SPOKEN=[['zh','中文','chinese'],['en','English','english'],['ja','日本語','japanese'],['ko','한국어','korean'],['th','ไทย','thai'],['vi','Tiếng Việt','vietnamese'],['id','Indonesia','indonesian'],['ms','Melayu','malay'],['tl','Filipino','tagalog'],['es','Español','spanish'],['fr','Français','french'],['de','Deutsch','german'],['it','Italiano','italian'],['pt','Português','portuguese'],['ru','Русский','russian'],['ar','العربية','arabic'],['hi','हिन्दी','hindi'],['tr','Türkçe','turkish']];
 try{Object.assign(S,JSON.parse(localStorage.getItem('rc-set')||'{}'))}catch(e){}
 const saveS=()=>{try{localStorage.setItem('rc-set',JSON.stringify(S))}catch(e){}};
@@ -339,9 +343,12 @@ async function startRec(kind='audio',target=null){
   catch(e){cleanup();const denied=e&&(e.name==='NotAllowedError'||e.name==='SecurityError');
     modal({title:denied?(kind==='video'?'需要相機和麥克風權限':'需要麥克風權限'):'相機或麥克風暫時無法使用',text:denied?'請到「設定 › Safari › 相機／麥克風」允許此網站使用，然後再試一次。':'可能有其他 App 正在使用相機或麥克風，請關掉後再試一次。\n（'+(e&&e.name||'')+' '+(e&&e.message||'')+'）'});return}
   $('#sheet').className='recbar';$('#mask').classList.add('recm');
-  $('#sheet').innerHTML=`${kind==='video'?`<div class="pvw"><video id="pv" muted playsinline autoplay></video><button class="flip" id="flipB" aria-label="切換鏡頭">${FLIP}</button></div>`:''}<div class="recrow"><button class="x" id="cancelB" aria-label="取消不儲存">${XICON}</button><span class="dot" id="dot"></span><span class="clock" id="clk">0:00</span><span style="flex:1"></span><button class="x" id="blkB" aria-label="黑畫面"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button><button class="stop" id="stopB">STOP</button></div>`;
+  $('#sheet').innerHTML=`${kind==='video'?`<div class="pvw" id="pvw"><video id="pv" muted playsinline autoplay></video><button class="flip" id="flipB" aria-label="切換鏡頭">${FLIP}</button></div>`:''}<div class="recrow"><button class="x" id="cancelB" aria-label="取消不儲存">${XICON}</button><span class="dot" id="dot"></span><span class="clock" id="clk">0:00</span><span style="flex:1"></span>${kind==='video'?`<button class="x" id="pvSz" aria-label="預覽大小"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 15h8"/></svg></button>`:''}<button class="x" id="blkB" aria-label="黑畫面"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button><button class="stop" id="stopB">STOP</button></div>`;
   $('#mask').hidden=false;$('#mask').onclick=null;
   $('#cancelB').onclick=()=>stopRec(true);
+  const pvw=$('#pvw'),sz=$('#pvSz');
+  if(pvw&&sz){const apply=()=>{pvw.classList.toggle('sm',S.pvSize==='small');pvw.classList.toggle('off',S.pvSize==='off')};apply();
+    sz.onclick=()=>{S.pvSize=S.pvSize==='big'?'small':S.pvSize==='small'?'off':'big';saveS();apply();toast(S.pvSize==='big'?'預覽：大':S.pvSize==='small'?'預覽：小':'預覽：隱藏（照樣在錄）')}}
   $('#blkB').onclick=()=>{if(!recording){toast('開始錄之後才能切黑畫面');return}blackOn()};
   $('#stopB').onclick=()=>recording?stopRec(false):beginRec();
   if(kind==='video'){
@@ -825,7 +832,7 @@ document.addEventListener('change',e=>{if(e.target.id==='mSel'){S.model=e.target
 }
 
 /* ---------- 自動更新：有新版就自動載入 ---------- */
-const VER='2026-12-01b';
+const VER='2026-12-22a';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
