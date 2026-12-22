@@ -12,7 +12,7 @@ const spct = (x, d = 1) => x == null || isNaN(x) ? "—" : (x >= 0 ? "+" : "") +
 const wan = x => x == null || isNaN(x) ? "—" : (Math.abs(x) >= 1e4 ? fmt(x / 1e4, Math.abs(x) >= 1e6 ? 0 : 1) + " 萬" : fmt(x));
 const LS = {
   get(k, d) { try { const v = localStorage.getItem("tmg_" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem("tmg_" + k, JSON.stringify(v)); } catch (e) { } },
+  set(k, v) { try { localStorage.setItem("tmg_" + k, JSON.stringify(v)); if (k === "hold" || k === "journal") localStorage.setItem("tmg_acct_upd", JSON.stringify(new Date().toISOString().slice(0, 10))); } catch (e) { } },
 };
 const COLORS = { TW50h: "var(--tw)", TQQQ200: "var(--us)", GOLD: "var(--gold)", QQQh: "var(--us)", T50h: "var(--pos)", TSMCh: "var(--ts)" };
 const SHORT = { TW50h: "00631L", TQQQ200: "TQQQ", GOLD: "黃金 GLDM", QQQh: "QQQ", T50h: "0050", TSMCh: "台積電 2330" };
@@ -601,11 +601,12 @@ function eqAt(d) { if (!B || !B.eq || !B.eq.length) return null; let v = B.eq[0]
 function wd7Replay(m) {
   const cap = pkCap(), st = planYear().st, Yc = +today().slice(0, 4), mon = +today().slice(5, 7);
   const Y1 = st.slice(5) === "01-01" ? +st.slice(0, 4) : +st.slice(0, 4) + 1;
-  const snap = LS.get("wd7_snap", {}) || {}, H = holdings(), rows = []; let J = [], last = 0, hi = cap, prevA = cap, prevD = st, prevPay = 0;
+  const snap = LS.get("wd7_snap", {}) || {}, man = LS.get("wd7_man", {}) || {}, H = holdings(), rows = []; let J = [], last = 0, hi = cap, prevA = cap, prevD = st, prevPay = 0;
   if (H && H.v.total > 0 && mon === 1 && !snap[Yc] && Yc >= Y1) { snap[Yc] = Math.round(H.v.total); LS.set("wd7_snap", snap); }
   for (let Y = Y1; Y <= Yc; Y++) {
     const d = `${Y}-01-01`; let A, src;
-    if (snap[Y]) { A = snap[Y]; src = "你記錄的 1 月帳戶金額"; }
+    if (man[Y]) { A = man[Y]; src = "你手動輸入的 1 月帳戶金額"; }
+    else if (snap[Y]) { A = snap[Y]; src = "網頁在 1 月自動記下的帳戶金額"; }
     else if (Y === Yc && H && H.v.total > 0) { A = H.v.total; src = "你現在帳戶的金額（主角頁的持股／交易紀錄）"; }
     else { const e0 = eqAt(prevD), e1 = eqAt(d > today() ? today() : d), g = e0 && e1 ? e1 / e0 : 1; A = Math.max(0, prevA * g - prevPay * 12);
       src = `估計：${Y === Y1 ? "本金" : "去年 1 月"} ${fmt(prevA)} × 組合紙上報酬 ${(g * 100 - 100).toFixed(1)}%${prevPay ? ` − 去年領走 ${fmt(prevPay * 12)}` : ""}`; }
@@ -614,7 +615,28 @@ function wd7Replay(m) {
     const r = wd7Pay(m, c); rows.push({ Y, n, A, src, p: r.p, c, S: r.S, guard: r.guard });
     J.push(A); hi = Math.max(hi, A); last = r.p; prevA = A; prevD = d; prevPay = r.p;
   }
-  return { cap, Y1, Yc, rows, now: rows.length ? rows[rows.length - 1] : null };
+  return { cap, Y1, Yc, rows, now: rows.length ? rows[rows.length - 1] : null, man };
+}
+// 帳戶金額多久沒更新：回傳 {days, txt}；手動輸入今年的就不算過期
+function wd7Stale(R) {
+  const r = R.now; if (!r) return null;
+  if (r.src.startsWith("你手動輸入") || r.src.startsWith("網頁在 1 月")) return null;
+  if (r.src.startsWith("估計")) return { txt: `今年 1 月的帳戶金額是<b>估計</b>的（你沒填持股，也沒手動輸入），算出來的金額可能不準。` };
+  const u = LS.get("acct_upd", null), d = u ? daysBetween(u, today()) : null;
+  if (d == null || d > 45) return { txt: `你的持股${d == null ? "沒有記錄更新日期" : `已經 <b>${d} 天</b>沒更新（上次 ${esc(u)}）`}，帳戶金額可能跟元大的不一樣。` };
+  return null;
+}
+function wd7ManualBox(R) {
+  const years = []; for (let Y = R.Y1; Y <= Math.max(R.Yc, R.Y1 + 1); Y++) years.push(Y);
+  const Ys = LS.get("wd7_man_y", Math.max(R.Y1, Math.min(R.Yc, years[years.length - 1]))) ;
+  const cur = R.man[Ys] || "";
+  const list = Object.keys(R.man).sort().map(Y => `<span class="chip" style="white-space:nowrap">${Y}：${fmt(R.man[Y])}</span>`).join(" ");
+  return `<div class="card" style="margin-top:8px;background:var(--chip)" id="wd7-man"><b>✍️ 手動輸入 1 月帳戶金額</b><div class="muted small">忘了更新持股、或網頁算的跟元大 App 不一樣時用。打開元大 App 把<b>證券庫存市值 ＋ 複委託庫存市值（換成台幣）＋ 交割帳戶現金</b>加起來填進去。手動輸入的金額最優先，填了馬上重算。</div>
+    <form id="wd7-man-f" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:6px">
+      <label class="f" style="margin:0">年份<select name="y">${years.map(Y => `<option value="${Y}" ${Y === +Ys ? "selected" : ""}>${Y}（第 ${Y - R.Y1 + 1} 年）</option>`).join("")}</select></label>
+      <label class="f" style="margin:0">那年 1 月帳戶總金額（台幣）<input name="a" type="number" inputmode="numeric" step="1000" min="0" value="${cur}" placeholder="例如 7500000" style="max-width:12em"></label>
+      <button class="btn sm" type="submit">儲存並重算</button><button class="btn sm ghost" type="button" id="wd7-man-del">清除這一年</button></form>
+    ${list ? `<div class="small" style="margin-top:6px">已經手動輸入：${list}</div>` : ""}</div>`;
 }
 function wd7Card(m, cap, mine) {
   const D = WD7[m], s = WD7S[m].cons;
@@ -647,15 +669,19 @@ function wd7Section() {
       <li>決定後整年固定：1 月一次賣夠一整年的錢，放活存，每月自動轉給自己。</li></ol>`;
   // 今年
   if (!now) {
-    h += `<h4 style="margin:12px 0 4px">今年該領多少</h4><div class="banner info small">計劃還沒開始：${R.Y1} 年 1 月是第 1 年（不領），<b>${R.Y1 + 1} 年 1 月第一次領</b>，那時候總覽會跳出提醒，這裡會自動用你的帳戶金額算好。下面可以先試算。</div>`;
+    h += `<h4 style="margin:12px 0 4px">今年該領多少</h4>${wd7ManualBox(R)}<div class="banner info small" style="margin-top:8px">計劃還沒開始：${R.Y1} 年 1 月是第 1 年（不領），<b>${R.Y1 + 1} 年 1 月第一次領</b>，那時候總覽會跳出提醒，這裡會自動用你的帳戶金額算好。下面可以先試算。</div>`;
   } else {
-    const r = now;
+    const r = now, stl = wd7Stale(R);
+    const paid = R.rows.reduce((a, x) => a + x.p * 12, 0), months = R.rows.length * 12;
     h += `<h4 style="margin:12px 0 4px">今年（${r.Y}）該領多少：用你的帳戶自動算</h4>
+      ${stl ? `<div class="banner warn small">⚠ ${stl.txt}請到「<a href="#tmg">主角</a>」頁更新持股，或在下面<b>手動輸入今年 1 月的帳戶金額</b>。</div>` : ""}
       <div class="banner ${r.p > 0 ? "ok" : "info"}" style="font-size:1.05em">${r.Y} 年每月領 <b class="num">${fmt(r.p)}</b> 元，一年 <b class="num">${fmt(r.p * 12)}</b> 元</div>
+      <div class="small" style="margin:4px 0">今年平均每月 ＝ 一年 ${fmt(r.p * 12)} ÷ 12 ＝ <b class="num">${fmt(r.p)}</b> 元（1 月決定後整年固定，所以每個月一樣）。從第 1 年（${R.Y1}）到今年，照這個領法總共 ${fmt(paid)} 元 ÷ ${months} 個月 ＝ 平均每月 <b class="num">${fmt(months ? paid / months : 0)}</b> 元。</div>
       <ol class="rules small">${r.S.map(x => `<li>${x}</li>`).join("")}</ol>
-      <div class="muted small">今年 1 月資產的來源：${esc(r.src)}。${r.src.startsWith("估計") ? "到「主角」頁填持股或交易紀錄，就會改用你帳戶的真實金額；1 月打開網頁時會自動記下當時的金額，明年用。" : ""}</div>
+      ${wd7ManualBox(R)}
+      <div class="muted small" style="margin-top:6px">今年 1 月資產的來源：${esc(r.src)}。${r.src.startsWith("估計") ? "到「主角」頁填持股或交易紀錄，就會改用你帳戶的真實金額；1 月打開網頁時會自動記下當時的金額，明年用。" : ""}</div>
       <details style="margin-top:6px"><summary class="small">每一年怎麼算出來的（從第 1 年到今年）</summary><div class="tw"><table class="tbl small"><tr><th>年份</th><th>第幾年</th><th class="r">1 月資產</th><th class="r">每月領</th><th>資產來源</th></tr>
-        ${R.rows.map(x => `<tr><td>${x.Y}</td><td>${x.n}</td><td class="r num">${fmt(x.A)}</td><td class="r num"><b>${fmt(x.p)}</b>${x.guard ? ' <span class="neg">保護</span>' : ""}</td><td class="small">${esc(x.src)}</td></tr>`).join("")}</table></div></details>`;
+        ${R.rows.map(x => `<tr><td>${x.Y}</td><td>${x.n}</td><td class="r num">${fmt(x.A)}</td><td class="r num"><b>${fmt(x.p)}</b>${x.guard ? ' <span class="neg">保護</span>' : ""}</td><td class="small">${x.src.startsWith("你手動輸入") ? "✍️ " : ""}${esc(x.src)}</td></tr>`).join("")}</table></div><div class="muted small">哪一年不對，就在上面「手動輸入」選那一年填正確的金額，後面每一年會跟著重算。</div></details>`;
   }
   // 試算
   const c0 = now && now.n >= 2 ? now.c : { cap, n: 10, A: cap * 2.5, J1: cap * 2.3, J2: cap * 2.1, last: cap * 0.08 / 12, hi: cap * 2.3, age: R.Y1 + 9 - wd7Birth() };
@@ -683,6 +709,13 @@ function wd7Section() {
 function bindWd7(rerender) {
   document.querySelectorAll("[data-w7]").forEach(b => b.addEventListener("click", () => { LS.set("wd7_view", b.dataset.w7); LS.set("wd7_try", null); rerender(); setTimeout(() => { const e = $("#wd7-d"); if (e) e.scrollIntoView(); }, 30); }));
   const pk = $("#wd7-pick"); if (pk) pk.addEventListener("click", () => { LS.set("wd7_mine", LS.get("wd7_view", wd7Mine())); rerender(); setTimeout(() => { const e = $("#wd7-d"); if (e) e.scrollIntoView(); }, 30); });
+  const mf = $("#wd7-man-f");
+  if (mf) {
+    mf.y.addEventListener("change", () => { LS.set("wd7_man_y", +mf.y.value); rerender(); setTimeout(() => { const e = $("#wd7-man"); if (e) e.scrollIntoView(); }, 30); });
+    mf.addEventListener("submit", e => { e.preventDefault(); const Y = +mf.y.value, a = Math.round(+mf.a.value || 0); if (!(a > 0)) return;
+      const m = LS.get("wd7_man", {}) || {}; m[Y] = a; LS.set("wd7_man", m); LS.set("wd7_man_y", Y); LS.set("wd7_try", null); rerender(); setTimeout(() => { const e = $("#wd7-d"); if (e) e.scrollIntoView(); }, 30); });
+    $("#wd7-man-del").addEventListener("click", () => { const Y = +mf.y.value, m = LS.get("wd7_man", {}) || {}; delete m[Y]; LS.set("wd7_man", m); rerender(); setTimeout(() => { const e = $("#wd7-man"); if (e) e.scrollIntoView(); }, 30); });
+  }
   const f = $("#wd7-try"); if (!f) return;
   const calc = () => { const sel = LS.get("wd7_view", wd7Mine()), R = wd7Replay(sel), cp = pkCap(), base = R.now && R.now.n >= 2 ? R.now.c : { cap: cp, J1: cp * 2.3, J2: cp * 2.1, last: cp * 0.08 / 12, hi: cp * 2.3, age: R.Y1 + 9 - wd7Birth() };
     const c = Object.assign({}, base); for (const el of f.elements) if (el.name) c[el.name] = +el.value || 0; c.cap = pkCap();
@@ -698,6 +731,7 @@ function wd7Banner() {
     const m = wd7Mine(), R = wd7Replay(m), r = R.now; if (!r || r.n < 2) return "";
     const ack = LS.get("wd7_ack", {}) || {}; if (ack[r.Y]) return "";
     return `<div class="banner ok" style="margin-top:12px">📅 <b>${r.Y} 年提領</b>：照「${esc(WD7[m].n)}」，今年每月領 <b class="num">${fmt(r.p)}</b> 元，一年 <b class="num">${fmt(r.p * 12)}</b> 元。<a href="#plan" id="wd7-go">看計算細節</a>
+      ${wd7Stale(R) ? `<div class="small" style="margin-top:4px">⚠ ${wd7Stale(R).txt}<a href="#plan">到計劃書手動輸入 1 月帳戶金額</a>，會馬上重算。</div>` : ""}
       <div class="row" style="margin-top:6px"><button type="button" class="btn sm" id="wd7-ack">我已經領好了</button><span class="muted small">用的 1 月資產：${fmt(r.A)}（${esc(r.src.split("：")[0])}）</span></div></div>`;
   } catch (e) { return ""; }
 }
