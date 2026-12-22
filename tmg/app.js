@@ -532,6 +532,176 @@ const PK_WD = {
   pct4: { n: "固定 4%", rule: "每年 1 月：年初資產 × 4% ÷ 12 ＝ 今年每月，不看去年賺賠。", good: "永遠領不光；資產長大領得多。", bad: "大跌後下一年會直接少領很多（跟資產一起跌）。", who: "能接受每年收入跟著股市上下的人" },
   profit: { n: "只領賺的（保本線以上的一半）", rule: "每年 1 月：保本線＝本金 × 1.02 的年數次方；今年可領＝（資產 − 保本線）× 50% ÷ 12；資產沒超過保本線就不領。", good: "本金（含通膨）永遠不動，最安心。", bad: "金額非常不穩定，壞年常常是 0；照歷史前幾年會領很多、後面變少。", who: "有其他收入、只想領「多出來」的錢的人" },
 };
+
+/* ---------------- 七種提領方法（第 2 年起領）---------------- */
+// 模擬結果：4000 個平行宇宙，本金 = 1（畫面上乘以你的本金）；dec＝每 10 年平均每月 [最差10%, 中位]；tot＝30 年總共領；ruin＝30 年內領光機率
+const WD7S = {"stable":{"hist":{"dec":[[0.004,0.004],[0.00666667,0.00666667],[0.00666667,0.00666667]],"tot":[2.08,2.08],"ruin":0.0005,"left":111.725,"minp":0.00333333,"short":0.0005,"cut":0.0,"y":[0.00666667,0.00666667,0.00666667]},"cons":{"dec":[[0.004,0.004],[0.00666667,0.00666667],[0.00666667,0.00666667]],"tot":[2.08,2.08],"ruin":0.0235,"left":23.7289,"minp":0.00333333,"short":0.0235,"cut":0.0,"y":[0.00666667,0.00666667,0.00666667]},"bad":{"dec":[[0.004,0.004],[0.006,0.00666667],[0.0,0.00666667]],"tot":[1.2,2.08],"ruin":0.22875,"left":3.25708,"minp":0.0,"short":0.22875,"cut":0.0,"y":[0.00666667,0.00666667,0.00666667]}},"follow":{"hist":{"dec":[[0.004,0.00458215],[0.0113065,0.0277104],[0.0320149,0.103837]],"tot":[6.00086,16.5946],"ruin":0.0,"left":58.5895,"minp":0.00333333,"short":0.0195,"cut":0.131239,"y":[0.0124895,0.0454784,0.172682]},"cons":{"dec":[[0.004,0.00413066],[0.00666667,0.0133041],[0.00865733,0.0314118]],"tot":[2.35058,5.98673],"ruin":0.0,"left":14.3779,"minp":0.00254395,"short":0.12525,"cut":0.170172,"y":[0.00800081,0.0184297,0.0443443]},"bad":{"dec":[[0.00303985,0.004],[0.00350649,0.00696297],[0.00322731,0.00888052]],"tot":[1.31225,2.42242],"ruin":0.0,"left":3.08514,"minp":0.00154129,"short":0.438,"cut":0.221309,"y":[0.00666667,0.00685343,0.00984137]}},"ratchet":{"hist":{"dec":[[0.00407051,0.00489435],[0.0136879,0.0331524],[0.0348096,0.111531]],"tot":[6.65221,18.311],"ruin":0.0,"left":46.4751,"minp":0.00333333,"short":0.0195,"cut":0.0133289,"y":[0.0156119,0.0526014,0.178427]},"cons":{"dec":[[0.004,0.00433111],[0.00689493,0.0162691],[0.0100622,0.0341199]],"tot":[2.60622,6.71749],"ruin":0.0,"left":11.1377,"minp":0.0025377,"short":0.12625,"cut":0.0887591,"y":[0.010001,0.0216857,0.0459224]},"bad":{"dec":[[0.00303985,0.004],[0.00350649,0.00813122],[0.00320818,0.0102328]],"tot":[1.31435,2.72424],"ruin":0.0,"left":2.5185,"minp":0.0015385,"short":0.45,"cut":0.202299,"y":[0.00666667,0.00860157,0.0110312]}},"vpw":{"hist":{"dec":[[0.00430822,0.00539572],[0.0165868,0.0404215],[0.0397636,0.125594]],"tot":[7.61028,20.9062],"ruin":0.0,"left":29.9183,"minp":0.00333333,"short":0.01975,"cut":0.153814,"y":[0.020626,0.0621464,0.195637]},"cons":{"dec":[[0.004,0.00465184],[0.0079243,0.0195287],[0.0119144,0.0383738]],"tot":[3.00478,7.678],"ruin":0.0,"left":7.33917,"minp":0.00252259,"short":0.1325,"cut":0.198748,"y":[0.0132131,0.0251062,0.0502811]},"bad":{"dec":[[0.00304026,0.00415127],[0.0035562,0.00948],[0.00312678,0.0117601]],"tot":[1.34494,3.08538],"ruin":0.0,"left":1.78373,"minp":0.00152279,"short":0.4785,"cut":0.261609,"y":[0.00831321,0.0100264,0.0128407]}},"smooth":{"hist":{"dec":[[0.00410463,0.00484107],[0.0134971,0.0321348],[0.0341637,0.108624]],"tot":[6.55048,17.8562],"ruin":0.0,"left":47.8636,"minp":0.00333333,"short":0.0195,"cut":0.0,"y":[0.0150792,0.0514589,0.177316]},"cons":{"dec":[[0.004,0.00434919],[0.00695096,0.0161614],[0.0100438,0.0335482]],"tot":[2.60077,6.62074],"ruin":0.0,"left":11.0869,"minp":0.00253199,"short":0.128,"cut":0.064455,"y":[0.0101972,0.0213326,0.0457916]},"bad":{"dec":[[0.00303985,0.00400425],[0.00350649,0.00818231],[0.00319675,0.0101532]],"tot":[1.3158,2.73893],"ruin":0.0,"left":2.43629,"minp":0.00153784,"short":0.4535,"cut":0.175523,"y":[0.00681653,0.00856223,0.0109972]}},"share":{"hist":{"dec":[[0.004,0.00519977],[0.015863,0.0417794],[0.0350636,0.113583]],"tot":[7.2417,19.8544],"ruin":0.0,"left":29.0789,"minp":0.00333333,"short":0.02,"cut":0.852029,"y":[0.0186798,0.0421708,0.119993]},"cons":{"dec":[[0.004,0.00431922],[0.00823392,0.0188955],[0.00984029,0.0342912]],"tot":[2.80205,7.31102],"ruin":0.0,"left":8.24085,"minp":0.00249737,"short":0.13675,"cut":0.841152,"y":[0.00998353,0.0165479,0.0313706]},"bad":{"dec":[[0.00311612,0.004],[0.00387537,0.00951528],[0.00300861,0.0100988]],"tot":[1.39239,2.94125],"ruin":0.0,"left":1.79286,"minp":0.00145946,"short":0.484,"cut":0.81665,"y":[0.00666667,0.00666667,0.00749499]}},"newhigh":{"hist":{"dec":[[0.00401625,0.00493186],[0.0131113,0.0331693],[0.0344209,0.112621]],"tot":[6.58989,18.371],"ruin":0.0,"left":47.3084,"minp":0.00333333,"short":0.0195,"cut":0.489326,"y":[0.0159852,0.0500356,0.169706]},"cons":{"dec":[[0.004,0.0042591],[0.00689952,0.0151729],[0.00922895,0.0335425]],"tot":[2.48067,6.53351],"ruin":0.0,"left":12.4534,"minp":0.00254302,"short":0.1255,"cut":0.486429,"y":[0.00928876,0.0193372,0.0429984]},"bad":{"dec":[[0.00305662,0.004],[0.00353727,0.00742653],[0.00320893,0.00924181]],"tot":[1.31889,2.557],"ruin":0.0,"left":2.8623,"minp":0.00153608,"short":0.44175,"cut":0.516448,"y":[0.00666667,0.00707789,0.00973573]}}};
+const WD7_ORDER = ["smooth", "ratchet", "vpw", "follow", "stable", "share", "newhigh"];
+const WD7 = {
+  smooth: { rank: 1, n: "平滑領", one: "用最近 3 年的平均資產算，再加上只升不降：收入最穩，大跌一年幾乎不用少領。",
+    rule10: "每月 ＝「4 萬基準」和「最近 3 年 1 月資產平均 × 5.5% ÷ 12」取大的；如果比去年少，照去年領，但最多到「今年資產 × 6.5% ÷ 12」。",
+    good: "收入最穩定，好安排生活；30 年後還留很多錢。", bad: "要用到前兩年的資產（網頁會幫你記、幫你算）；比人生花完領少領一些。", who: "想要每年收入穩、不想被股市嚇到的人（最推薦）" },
+  ratchet: { rank: 2, n: "棘輪領", one: "只看今年的資產，領 5%，只升不降：規則最簡單，錢和平滑領差不多。",
+    rule10: "每月 ＝「4 萬基準」和「今年 1 月資產 × 5% ÷ 12」取大的；如果比去年少，照去年領，但最多到「今年資產 × 6% ÷ 12」。",
+    good: "只要看今年資產，最好算；錢跟平滑領差不多。", bad: "大跌後如果去年的金額超過資產 6%，就要往下調（中位數約砍 1 成）。", who: "想要規則簡單的人" },
+  vpw: { rank: 3, n: "人生花完領", one: "照剩下要用的年數（到 85 歲）慢慢花：領最多，但留給以後的最少。",
+    rule10: "每月 ＝「4 萬基準」和「今年 1 月資產 × 年紀比例 ÷ 12」取大的。年紀比例 ＝ 6% ÷（1 − 1.06 的「−剩下年數」次方），剩下年數 ＝ 85 − 今年幾歲。",
+    good: "30 年總共領最多；年紀越大領的比例越高。", bad: "壞年可能一次少領 2 成；設計上是慢慢花完，留給後人的少。", who: "想在人生中多用一點錢、能接受收入有起伏的人" },
+  follow: { n: "跟漲領", one: "4 萬保底，資產變大就領資產的 4%。",
+    rule10: "每月 ＝「4 萬基準」和「今年 1 月資產 × 4% ÷ 12」取大的。",
+    good: "很簡單、很安全。", bad: "比例低，錢留在帳上比較多，總共領的比前三名少。", who: "想多留錢給以後的人" },
+  stable: { n: "穩穩領", one: "你原本的固定法：第 8 年起永遠每月 4 萬，沒有保護。",
+    rule10: "第 10 年起一樣每月 4 萬基準，不看資產。⚠ 沒有「跌破 8 成少領」的保護。",
+    good: "每月金額完全固定。", bad: "資產長大也不會多領；未來變差時有 23% 機率把錢領光。", who: "不建議照原樣用" },
+  share: { n: "分紅領", one: "底薪 3.5%，去年賺超過 8% 的部分分一半出來。", warn: "收入忽高忽低，一年可能砍 8 成，不推薦。",
+    rule10: "每月 ＝「4 萬基準」和「今年 1 月資產 × 3.5% ÷ 12」取大的，再加上「（今年 1 月資產 − 去年 1 月資產 × 1.08）× 50% ÷ 12」（是負的就不加）。",
+    good: "好年領很多。", bad: "壞年紅利歸零，收入起伏很大。", who: "有其他固定收入的人" },
+  newhigh: { n: "新高紅利領", one: "底薪 4%，資產創新高時多拿一筆紅利。", warn: "一年可能砍 5 成，不推薦。",
+    rule10: "每月 ＝「4 萬基準」和「今年 1 月資產 × 4% ÷ 12」取大的，再加上「（今年 1 月資產 − 以前最高的 1 月資產）× 10% ÷ 12」（沒創新高就不加）。",
+    good: "創新高時有額外收入。", bad: "沒創新高的年份就沒紅利，收入不穩。", who: "有其他固定收入的人" },
+};
+const WD7_PMT = left => { const L = Math.max(1, left); return 0.06 / (1 - Math.pow(1.06, -L)); };
+// 算某一年每月要領多少，順便寫出每一步的算式
+function wd7Pay(m, c) {
+  const cap = c.cap, b2 = cap * 0.04 / 12, b4 = cap * 0.08 / 12, S = [], W = v => `<b class="num">${fmt(v)}</b> 元`;
+  S.push(`今年是計劃的<b>第 ${c.n} 年</b>，1 月年初資產 ${W(c.A)}。`);
+  if (c.n <= 1) { S.push("第 1 年不領，生活費用預備金。"); return { p: 0, S }; }
+  if (m !== "stable") {
+    const line = cap * 0.8;
+    if (c.A < line) { const p = c.A * 0.04 / 12; S.push(`<b>保護檢查</b>：年初資產 ${W(c.A)} <b class="neg">低於</b>保護線（本金 ${fmt(cap)} × 80% ＝ ${fmt(line)}）。`, `今年只領：${fmt(c.A)} × 4% ÷ 12 ＝ ${W(p)}。資產回到保護線以上，明年就恢復正常規則。`); return { p, S, guard: true }; }
+    S.push(`<b>保護檢查</b>：年初資產 ${W(c.A)} ≥ 保護線 ${fmt(line)}（本金 × 80%）→ 沒跌破，照正常規則。`);
+  } else S.push("穩穩領沒有保護檢查。");
+  if (c.n <= 7) { S.push(`第 2～7 年：本金 ${fmt(cap)} × 4% ÷ 12 ＝ ${W(b2)}。`); return { p: b2, S }; }
+  if (c.n <= 9 || m === "stable") { S.push(`第 ${c.n <= 9 ? "8～9" : "10"} 年${c.n > 9 ? "起" : ""}：4 萬基準 ＝ 本金 ${fmt(cap)} × 8% ÷ 12 ＝ ${W(b4)}。`); return { p: b4, S }; }
+  S.push(`第 10 年起，4 萬基準 ＝ 本金 × 8% ÷ 12 ＝ ${W(b4)}。`);
+  const big = (a, lab) => { const p = Math.max(b4, a); S.push(`${lab} ${W(a)}，跟 4 萬基準 ${fmt(b4)} 取大的 → ${W(p)}。`); return p; };
+  const keep = (p, pct_) => { if (!(c.last > p)) { S.push(`去年每月 ${fmt(c.last || 0)}，沒有比今年多 → 今年就領 ${W(p)}。`); return p; }
+    const lim = c.A * pct_ / 12, k = Math.min(c.last, lim), q = Math.max(p, k);
+    S.push(`<b>只升不降</b>：去年每月 ${fmt(c.last)} 比今年算出來的多。上限 ＝ 今年資產 × ${Math.round(pct_ * 1000) / 10}% ÷ 12 ＝ ${fmt(lim)}；去年金額和上限取小的 ${fmt(k)}，再跟 ${fmt(p)} 取大的 → ${W(q)}。`); return q; };
+  if (m === "follow") return { p: big(c.A * 0.04 / 12, `今年資產 ${fmt(c.A)} × 4% ÷ 12 ＝`), S };
+  if (m === "ratchet") { const p = big(c.A * 0.05 / 12, `今年資產 ${fmt(c.A)} × 5% ÷ 12 ＝`); return { p: keep(p, 0.06), S }; }
+  if (m === "vpw") { const left = Math.max(1, 85 - c.age), r = WD7_PMT(left);
+    S.push(`今年 ${c.age} 歲，到 85 歲還剩 ${left} 年。年紀比例 ＝ 6% ÷（1 − 1.06<sup>−${left}</sup>）＝ <b>${(r * 100).toFixed(2)}%</b>。`);
+    return { p: big(c.A * r / 12, `今年資產 ${fmt(c.A)} × ${(r * 100).toFixed(2)}% ÷ 12 ＝`), S }; }
+  if (m === "smooth") { const avg = (c.A + c.J1 + c.J2) / 3;
+    S.push(`最近 3 年 1 月資產：今年 ${fmt(c.A)}、去年 ${fmt(c.J1)}、前年 ${fmt(c.J2)}；平均 ＝（${fmt(c.A)} ＋ ${fmt(c.J1)} ＋ ${fmt(c.J2)}）÷ 3 ＝ ${W(avg)}。`);
+    const p = big(avg * 0.055 / 12, `平均 ${fmt(avg)} × 5.5% ÷ 12 ＝`); return { p: keep(p, 0.065), S }; }
+  if (m === "share") { const base = big(c.A * 0.035 / 12, `今年資產 ${fmt(c.A)} × 3.5% ÷ 12 ＝`); const g = c.A - c.J1 * 1.08, bo = Math.max(g, 0) * 0.5 / 12;
+    S.push(`分紅：今年資產 ${fmt(c.A)} − 去年 1 月資產 ${fmt(c.J1)} × 1.08 ＝ ${fmt(g)}；${g > 0 ? `× 50% ÷ 12 ＝ ${W(bo)}` : "不是正的，今年沒有分紅"}。`);
+    S.push(`今年每月 ＝ ${fmt(base)} ＋ ${fmt(bo)} ＝ ${W(base + bo)}。`); return { p: base + bo, S }; }
+  if (m === "newhigh") { const base = big(c.A * 0.04 / 12, `今年資產 ${fmt(c.A)} × 4% ÷ 12 ＝`); const g = c.A - c.hi, bo = Math.max(g, 0) * 0.1 / 12;
+    S.push(`紅利：今年資產 ${fmt(c.A)} − 以前最高的 1 月資產 ${fmt(c.hi)} ＝ ${fmt(g)}；${g > 0 ? `× 10% ÷ 12 ＝ ${W(bo)}` : "沒有創新高，今年沒有紅利"}。`);
+    S.push(`今年每月 ＝ ${fmt(base)} ＋ ${fmt(bo)} ＝ ${W(base + bo)}。`); return { p: base + bo, S }; }
+  return { p: 0, S };
+}
+function wd7Birth() { return +LS.get("birthy", 1992) || 1992; }
+function wd7Mine() { return LS.get("wd7_mine", "smooth"); }
+function eqAt(d) { if (!B || !B.eq || !B.eq.length) return null; let v = B.eq[0][1]; for (const x of B.eq) { if (x[0] > d) break; v = x[1]; } return v; }
+// 從計劃開始那年一路算到今年：每年 1 月資產（有記錄用記錄、今年用你的帳戶、其他用組合紙上報酬估）、每年每月領多少
+function wd7Replay(m) {
+  const cap = pkCap(), st = planYear().st, Yc = +today().slice(0, 4), mon = +today().slice(5, 7);
+  const Y1 = st.slice(5) === "01-01" ? +st.slice(0, 4) : +st.slice(0, 4) + 1;
+  const snap = LS.get("wd7_snap", {}) || {}, H = holdings(), rows = []; let J = [], last = 0, hi = cap, prevA = cap, prevD = st, prevPay = 0;
+  if (H && H.v.total > 0 && mon === 1 && !snap[Yc] && Yc >= Y1) { snap[Yc] = Math.round(H.v.total); LS.set("wd7_snap", snap); }
+  for (let Y = Y1; Y <= Yc; Y++) {
+    const d = `${Y}-01-01`; let A, src;
+    if (snap[Y]) { A = snap[Y]; src = "你記錄的 1 月帳戶金額"; }
+    else if (Y === Yc && H && H.v.total > 0) { A = H.v.total; src = "你現在帳戶的金額（主角頁的持股／交易紀錄）"; }
+    else { const e0 = eqAt(prevD), e1 = eqAt(d > today() ? today() : d), g = e0 && e1 ? e1 / e0 : 1; A = Math.max(0, prevA * g - prevPay * 12);
+      src = `估計：${Y === Y1 ? "本金" : "去年 1 月"} ${fmt(prevA)} × 組合紙上報酬 ${(g * 100 - 100).toFixed(1)}%${prevPay ? ` − 去年領走 ${fmt(prevPay * 12)}` : ""}`; }
+    const n = Y - Y1 + 1, age = Y - wd7Birth();
+    const c = { cap, n, A, J1: J.length ? J[J.length - 1] : A, J2: J.length > 1 ? J[J.length - 2] : (J.length ? J[J.length - 1] : A), last, hi, age };
+    const r = wd7Pay(m, c); rows.push({ Y, n, A, src, p: r.p, c, S: r.S, guard: r.guard });
+    J.push(A); hi = Math.max(hi, A); last = r.p; prevA = A; prevD = d; prevPay = r.p;
+  }
+  return { cap, Y1, Yc, rows, now: rows.length ? rows[rows.length - 1] : null };
+}
+function wd7Card(m, cap, mine) {
+  const D = WD7[m], s = WD7S[m].cons;
+  return `<button type="button" class="card" data-w7="${m}" style="text-align:left;cursor:pointer;color:inherit;font:inherit;width:100%;margin:0;${D.rank ? "border:2px solid var(--gold)" : ""}${mine ? ";box-shadow:0 0 0 2px var(--pos) inset" : ""}">
+    <div class="row"><b>${D.rank ? `⭐ 第 ${D.rank} 名　` : ""}${esc(D.n)}</b><span class="sp"></span>${mine ? '<span class="chip long">我用這個</span>' : ""}</div>
+    <div class="small" style="margin-top:4px">${esc(D.one)}</div>
+    <div class="small muted" style="margin-top:4px">保守估計第 10～20 年：最安全 <b>${wan(s.dec[1][0] * cap)}</b>／通常 <b>${wan(s.dec[1][1] * cap)}</b>；第 20～30 年：${wan(s.dec[2][0] * cap)}／${wan(s.dec[2][1] * cap)}${D.warn ? `<br><span class="neg">⚠ ${esc(D.warn)}</span>` : ""}</div></button>`;
+}
+function wd7Section() {
+  const cap = pkCap(), mine = wd7Mine(), sel = LS.get("wd7_view", mine), D = WD7[sel], S7 = WD7S[sel];
+  const R = wd7Replay(sel), now = R.now;
+  const dec = (w, i, j) => wan(S7[w].dec[i][j] * cap);
+  let h = `<div class="card" style="margin-top:12px;border:2px solid var(--pos)" id="wd7"><h3>💸 提領方法：第 2 年起領（七種，點一個看細節）</h3>
+    <div class="small">共同規則：第 1 年不領；第 2～7 年每月 <b>${wan(cap * 0.04 / 12)}</b>（本金 × 4% ÷ 12）；第 8～9 年每月 <b>${wan(cap * 0.08 / 12)}</b>（本金 × 8% ÷ 12，叫「4 萬基準」）；第 10 年起各領法不同。除了穩穩領，都有<b>保護</b>：1 月資產跌破本金 8 成（${wan(cap * 0.8)}），那年只領資產的 4%。<b>每年 1 月決定一次</b>，那一年 12 個月都領同一個金額。</div>
+    <div class="small" style="margin-top:4px">⭐ 是我推薦的三個，數字越小越推薦。金額都照你的本金 ${wan(cap)} 算（在總覽改）。</div>
+    <div class="grid g2" style="margin-top:8px">${WD7_ORDER.map(m => wd7Card(m, cap, m === mine)).join("")}</div></div>`;
+  // 詳細
+  h += `<div class="card" style="margin-top:12px;border:2px solid var(--gold)" id="wd7-d"><div class="row"><h3 style="margin:0">${D.rank ? `⭐ 第 ${D.rank} 名　` : ""}${esc(D.n)}：計算細節</h3><span class="sp"></span><button type="button" class="btn sm ${mine === sel ? "ghost" : ""}" id="wd7-pick">${mine === sel ? "✓ 我用這個領法" : "我用這個領法"}</button></div>
+    <div style="margin-top:6px">${esc(D.one)}</div>${D.warn ? `<div class="banner warn small" style="margin-top:6px">⚠ ${esc(D.warn)}</div>` : ""}
+    <h4 style="margin:12px 0 4px">規則</h4><ol class="rules small">
+      <li>第 1 年（${R.Y1}）：不領，生活費用預備金。</li>
+      <li>第 2～7 年（${R.Y1 + 1}～${R.Y1 + 6}）：每月 ${wan(cap * 0.04 / 12)}。</li>
+      <li>第 8～9 年（${R.Y1 + 7}～${R.Y1 + 8}）：每月 ${wan(cap * 0.08 / 12)}。</li>
+      <li>第 10 年起（${R.Y1 + 9}～）：${esc(D.rule10).replace("4 萬基準", `4 萬基準（${wan(cap * 0.08 / 12)}）`)}</li>
+      ${sel !== "stable" ? `<li><b>保護（每一年都先檢查）</b>：1 月資產低於 ${wan(cap * 0.8)}，那年只領「資產 × 4% ÷ 12」。</li>` : ""}</ol>
+    <h4 style="margin:12px 0 4px">每年 1 月怎麼判斷（網頁會自動算，你也可以照著自己驗算）</h4><ol class="rules small">
+      <li>到「資金」頁按「對齊」，確認 1 月的帳戶總金額。</li>
+      ${sel !== "stable" ? `<li>跟保護線 ${wan(cap * 0.8)} 比：低於 → 今年每月 ＝ 資產 × 4% ÷ 12，結束。</li>` : ""}
+      <li>看今年是第幾年：第 1 年 0；第 2～7 年 ${wan(cap * 0.04 / 12)}；第 8～9 年 ${wan(cap * 0.08 / 12)}；第 10 年起照上面規則第 4 條算。</li>
+      <li>決定後整年固定：1 月一次賣夠一整年的錢，放活存，每月自動轉給自己。</li></ol>`;
+  // 今年
+  if (!now) {
+    h += `<h4 style="margin:12px 0 4px">今年該領多少</h4><div class="banner info small">計劃還沒開始：${R.Y1} 年 1 月是第 1 年（不領），<b>${R.Y1 + 1} 年 1 月第一次領</b>，那時候總覽會跳出提醒，這裡會自動用你的帳戶金額算好。下面可以先試算。</div>`;
+  } else {
+    const r = now;
+    h += `<h4 style="margin:12px 0 4px">今年（${r.Y}）該領多少：用你的帳戶自動算</h4>
+      <div class="banner ${r.p > 0 ? "ok" : "info"}" style="font-size:1.05em">${r.Y} 年每月領 <b class="num">${fmt(r.p)}</b> 元，一年 <b class="num">${fmt(r.p * 12)}</b> 元</div>
+      <ol class="rules small">${r.S.map(x => `<li>${x}</li>`).join("")}</ol>
+      <div class="muted small">今年 1 月資產的來源：${esc(r.src)}。${r.src.startsWith("估計") ? "到「主角」頁填持股或交易紀錄，就會改用你帳戶的真實金額；1 月打開網頁時會自動記下當時的金額，明年用。" : ""}</div>
+      <details style="margin-top:6px"><summary class="small">每一年怎麼算出來的（從第 1 年到今年）</summary><div class="tw"><table class="tbl small"><tr><th>年份</th><th>第幾年</th><th class="r">1 月資產</th><th class="r">每月領</th><th>資產來源</th></tr>
+        ${R.rows.map(x => `<tr><td>${x.Y}</td><td>${x.n}</td><td class="r num">${fmt(x.A)}</td><td class="r num"><b>${fmt(x.p)}</b>${x.guard ? ' <span class="neg">保護</span>' : ""}</td><td class="small">${esc(x.src)}</td></tr>`).join("")}</table></div></details>`;
+  }
+  // 試算
+  const c0 = now && now.n >= 2 ? now.c : { cap, n: 10, A: cap * 2.5, J1: cap * 2.3, J2: cap * 2.1, last: cap * 0.08 / 12, hi: cap * 2.3, age: R.Y1 + 9 - wd7Birth() };
+  const t = Object.assign({}, c0, LS.get("wd7_try", {}) || {});
+  const need = { smooth: ["J1", "J2", "last"], ratchet: ["last"], vpw: ["age"], share: ["J1"], newhigh: ["hi"] }[sel] || [];
+  const F = (k, lab) => `<label class="f">${lab}<input name="${k}" type="number" inputmode="numeric" value="${Math.round(t[k] || 0)}"></label>`;
+  h += `<h4 style="margin:12px 0 4px">試算：自己改數字看看</h4>${now && now.n >= 2 ? "" : `<div class="muted small">還沒到第 2 年，先放<b>第 10 年的範例數字</b>（資產 ${wan(cap * 2.5)}，大約是保守估計的中位數），讓你看第 10 年起的算法；數字都可以改。</div>`}
+    <form id="wd7-try" class="grid g4">${F("n", "第幾年")}${F("A", "今年 1 月資產")}${need.includes("J1") ? F("J1", "去年 1 月資產") : ""}${need.includes("J2") ? F("J2", "前年 1 月資產") : ""}${need.includes("last") ? F("last", "去年每月領") : ""}${need.includes("hi") ? F("hi", "以前最高的 1 月資產") : ""}${need.includes("age") ? F("age", "今年幾歲") : ""}</form>
+    <div id="wd7-try-out" class="small" style="margin-top:6px"></div><div class="row" style="margin-top:4px"><button type="button" class="btn sm ghost" id="wd7-try-reset">恢復成自動帶入的數字</button></div>`;
+  // 平均每月
+  h += `<h4 style="margin:12px 0 4px">平均每個月領多少（4,000 個平行宇宙）</h4>
+    <div class="tw"><table class="tbl small"><tr><th></th><th class="r">保守估計<br>最安全</th><th class="r">保守估計<br>通常</th><th class="r">照歷史<br>通常</th><th class="r">未來變差<br>最壞打算</th></tr>
+      ${[["第 1～10 年", 0], ["第 10～20 年", 1], ["第 20～30 年", 2]].map(([l, i]) => `<tr><td>${l}</td><td class="r num"><b>${dec("cons", i, 0)}</b></td><td class="r num">${dec("cons", i, 1)}</td><td class="r num">${dec("hist", i, 1)}</td><td class="r num">${dec("bad", i, 0)}</td></tr>`).join("")}
+      <tr style="border-top:2px solid var(--line)"><td>30 年總共領</td><td class="r num">${wan(S7.cons.tot[0] * cap)}</td><td class="r num">${wan(S7.cons.tot[1] * cap)}</td><td class="r num">${wan(S7.hist.tot[1] * cap)}</td><td class="r num">${wan(S7.bad.tot[0] * cap)}</td></tr>
+      <tr><td>30 年內錢領光的機率</td><td class="r num" colspan="2">${pct(S7.cons.ruin, 0)}</td><td class="r num">${pct(S7.hist.ruin, 0)}</td><td class="r num ${S7.bad.ruin > .05 ? "neg" : ""}">${pct(S7.bad.ruin, 0)}</td></tr>
+      <tr><td>最少的那一年每月（最差 10%）</td><td class="r num" colspan="2">${wan(S7.cons.minp * cap)}</td><td class="r num">${wan(S7.hist.minp * cap)}</td><td class="r num">${wan(S7.bad.minp * cap)}</td></tr>
+      <tr><td>曾經有幾年要少領的機率</td><td class="r num" colspan="2">${pct(S7.cons.short, 0)}</td><td class="r num">${pct(S7.hist.short, 0)}</td><td class="r num">${pct(S7.bad.short, 0)}</td></tr>
+      <tr><td>第 30 年帳上還剩（中位數）</td><td class="r num" colspan="2">${wan(S7.cons.left * cap)}</td><td class="r num">${wan(S7.hist.left * cap)}</td><td class="r num">${wan(S7.bad.left * cap)}</td></tr></table></div>
+    <ul class="rules small"><li><b>最安全</b>：保守估計（報酬打 75 折）裡最差的 10%，等於 9 成機率至少領這麼多。<b>規劃生活請看這欄。</b></li>
+      <li><b>通常</b>：中位數。<b>照歷史</b>：未來像過去 20 年，偏樂觀。<b>最壞打算</b>：報酬打 5 折的世界裡最差的 10%。</li>
+      <li>「平均每月」＝ 那 10 年領的總額 ÷ 120 個月（第 1～10 年包含第 1 年不領）。都是名目金額，沒扣通膨（每年 2% 的話，20 年後購買力約剩 2/3）。</li>
+      <li>用的是積電穩金進取 20 年的每月回測報酬，打亂重組成平行宇宙；不是保證。</li></ul></div>`;
+  return h;
+}
+function bindWd7(rerender) {
+  document.querySelectorAll("[data-w7]").forEach(b => b.addEventListener("click", () => { LS.set("wd7_view", b.dataset.w7); LS.set("wd7_try", null); rerender(); setTimeout(() => { const e = $("#wd7-d"); if (e) e.scrollIntoView(); }, 30); }));
+  const pk = $("#wd7-pick"); if (pk) pk.addEventListener("click", () => { LS.set("wd7_mine", LS.get("wd7_view", wd7Mine())); rerender(); setTimeout(() => { const e = $("#wd7-d"); if (e) e.scrollIntoView(); }, 30); });
+  const f = $("#wd7-try"); if (!f) return;
+  const calc = () => { const sel = LS.get("wd7_view", wd7Mine()), R = wd7Replay(sel), cp = pkCap(), base = R.now && R.now.n >= 2 ? R.now.c : { cap: cp, J1: cp * 2.3, J2: cp * 2.1, last: cp * 0.08 / 12, hi: cp * 2.3, age: R.Y1 + 9 - wd7Birth() };
+    const c = Object.assign({}, base); for (const el of f.elements) if (el.name) c[el.name] = +el.value || 0; c.cap = pkCap();
+    LS.set("wd7_try", Object.fromEntries([...f.elements].filter(e => e.name).map(e => [e.name, +e.value || 0])));
+    const r = wd7Pay(sel, c); $("#wd7-try-out").innerHTML = `<div class="banner info">試算結果：每月 <b class="num">${fmt(r.p)}</b> 元，一年 <b class="num">${fmt(r.p * 12)}</b> 元</div><ol class="rules small">${r.S.map(x => `<li>${x}</li>`).join("")}</ol>`; };
+  f.addEventListener("input", calc); calc();
+  $("#wd7-try-reset").addEventListener("click", () => { LS.set("wd7_try", null); rerender(); setTimeout(() => { const e = $("#wd7-try"); if (e) e.scrollIntoView(); }, 30); });
+}
+// 總覽：每年 1 月跳提醒
+function wd7Banner() {
+  try {
+    if (+today().slice(5, 7) !== 1) return "";
+    const m = wd7Mine(), R = wd7Replay(m), r = R.now; if (!r || r.n < 2) return "";
+    const ack = LS.get("wd7_ack", {}) || {}; if (ack[r.Y]) return "";
+    return `<div class="banner ok" style="margin-top:12px">📅 <b>${r.Y} 年提領</b>：照「${esc(WD7[m].n)}」，今年每月領 <b class="num">${fmt(r.p)}</b> 元，一年 <b class="num">${fmt(r.p * 12)}</b> 元。<a href="#plan" id="wd7-go">看計算細節</a>
+      <div class="row" style="margin-top:6px"><button type="button" class="btn sm" id="wd7-ack">我已經領好了</button><span class="muted small">用的 1 月資產：${fmt(r.A)}（${esc(r.src.split("：")[0])}）</span></div></div>`;
+  } catch (e) { return ""; }
+}
+function bindWd7Banner() { const b = $("#wd7-ack"); if (b) b.addEventListener("click", () => { const a = LS.get("wd7_ack", {}) || {}; a[today().slice(0, 4)] = 1; LS.set("wd7_ack", a); renderHome(); }); }
 function renderPlanK(el, mine) {
   const K = STAT.planK; const cap = pkCap(); const sc = cap / 6e6; const { st, y } = planYear();
   const wdSel = LS.get("pk_wd", "perf"), world = LS.get("pk_world", "hist");
@@ -546,6 +716,7 @@ function renderPlanK(el, mine) {
     <div class="row" style="gap:8px;align-items:flex-end;margin-top:10px"><label class="f" style="margin:0">本金<input id="pk-cap" type="number" inputmode="numeric" value="${cap}" style="width:140px"></label>
       <label class="f" style="margin:0">第 1 年從<input type="month" id="plan-st" value="${esc(st.slice(0, 7))}"></label><span class="small">現在是第 <b>${y || "0（還沒開始）"}</b> 年</span></div>
     <div class="muted small" style="margin-top:4px">組合：00631L 回撤出場 25%／黃金 40%／台積電長抱 30%／QQQ 長抱 5%。另外留 1–2 年生活費當預備金（放活存，不算在本金裡）。改本金，下面所有數字會照比例變。</div></div>`;
+  h += wd7Section();
   // 三個問題
   h += `<div class="card" style="margin-top:12px"><h3>你問的三件事：${wan(cap)} 放下去，每月平均有多少</h3>
     <div class="tw"><table class="tbl small"><tr><th></th><th class="r">保守估計<br><span class="muted">（建議用這個規劃）</span></th><th class="r">照歷史洗牌<br><span class="muted">（未來像過去 20 年）</span></th><th class="r">未來變差<br><span class="muted">（報酬砍半）</span></th></tr>
@@ -568,12 +739,12 @@ function renderPlanK(el, mine) {
   const yr0 = +st.slice(0, 4);
   const stage = (a, b, name, items) => { const now = y >= a && y <= b; return `<div class="card" style="margin-top:8px;${now ? "border:2px solid var(--pos)" : ""}"><div class="row"><b>第 ${a}${b < 99 ? (b > a ? "–" + b : "") : ""} 年${b >= 99 ? "起" : ""}${stageCal(st, a, b)}：${esc(name)}</b>${now ? '<span class="chip long">你現在在這裡</span>' : ""}</div><ol class="rules small">${items.map(x => `<li>${x}</li>`).join("")}</ol></div>`; };
   h += `<h3 style="margin-top:16px">一步一步做</h3>
-    ${stage(1, 5, "打底：一毛都不領", [`把 ${wan(cap)} 照「<a href="#tmg">主角</a>」頁的「第一次換成積電穩金進取」一次配好（00631L 的那份照訊號：空手時先放台幣現金）。`, "生活費從預備金拿；有打工收入更好，錢多就再投進來（記一筆「存入資金」）。", "每天：總覽有紅色橫幅（00631L 訊號）才動；每月第一個交易日看「今天要做什麼」有沒有部位超出範圍。", "每筆買賣都記進交易紀錄；每月到「資金」頁下載備份。", "第 5 年 12 月：先選好第 6 年要用哪一種領法（下面），把預備金補到 12 個月生活費。"])}
-    ${stage(6, 99, "每年 1 月領一次", ["照下面「每年 1 月怎麼領：一步一步」做，一年只賣一次股票，錢放活存、每月自動轉給自己。", "其他時間跟前 5 年一樣：照訊號、月初調比例。", "大跌的年份照規則少領，不要因為害怕多賣，也不要因為大漲就加碼領。", "第 11 年起：可以考慮用「賺來的錢」放一點比特幣趨勢衛星（排行榜第 1 名的做法，上限總資產 10%），想穩就不用。"])}`;
+    ${stage(1, 1, "打底：第 1 年不領", [`把 ${wan(cap)} 照「<a href="#tmg">主角</a>」頁的「第一次換成積電穩金進取」一次配好（00631L 的那份照訊號：空手時先放台幣現金）。`, "生活費從預備金拿；有打工收入更好，錢多就再投進來（記一筆「存入資金」）。", "每天：總覽有紅色橫幅（00631L 訊號）才動；每月第一個交易日看「今天要做什麼」有沒有部位超出範圍。", "每筆買賣都記進交易紀錄；每月到「資金」頁下載備份。", "第 1 年 12 月：在上面「提領方法」選好領法，把預備金補到 12 個月生活費。"])}
+    ${stage(2, 99, "每年 1 月領一次（照你選的領法）", ["1 月總覽會跳出今年每月要領多少；照下面「每年 1 月怎麼領：一步一步」做，一年只賣一次股票，錢放活存、每月自動轉給自己。", "其他時間跟第 1 年一樣：照訊號、月初調比例。", "大跌的年份照規則少領，不要因為害怕多賣，也不要因為大漲就加碼領。", "第 11 年起：可以考慮用「賺來的錢」放一點比特幣趨勢衛星（排行榜第 1 名的做法，上限總資產 10%），想穩就不用。"])}`;
   // 每年 1 月怎麼領
   h += `<div class="card" style="margin-top:12px"><h3>每年 1 月怎麼領：一步一步</h3><ol class="rules small">
     <li><b>1 月第一個星期：對帳。</b>到「<a href="#cap">資金</a>」頁，照元大 App 的庫存和交割帳戶餘額按「對齊」，確認總資產。</li>
-    <li><b>算今年每月領多少。</b>用下面的「今年可以領多少」計算機（填年初資產、去年報酬），照你選的領法算出<b>今年每月</b>和<b>一年總額</b>。</li>
+    <li><b>算今年每月領多少。</b>看上面「提領方法」你選的領法：網頁已經用你的帳戶金額算好<b>今年每月</b>和<b>一年總額</b>，每一步算式都列出來（總覽 1 月也會跳提醒）。</li>
     <li><b>決定從哪裡拿錢</b>（順序）：① 00631L 空手或半倉時，先用它等進場的台幣現金以外的錢——<b>不要動 00631L 那份現金</b>；② 先賣<b>超出目標比例最多</b>的部位（例如黃金漲很多就先賣黃金）；③ 都差不多，就照比例賣：黃金 40、台積電 30、00631L 25、QQQ 5。賣完剛好讓各部位回到目標比例，<b>領錢和調比例一次做完</b>。</li>
     <li><b>下單。</b>台積電、00631L：9:00 開盤在元大 App「證券」賣，不足 1 張用盤中零股，<b>T+2</b> 錢進交割帳戶；GLDM、QQQ：白天下複委託預約賣單，晚上成交，台幣扣款約 <b>T+2～T+3</b> 進交割帳戶。</li>
     <li><b>把一年的錢轉到生活用的活存。</b>錢進交割帳戶後，一次轉出一整年的金額；在網銀設「每月 1 號自動轉帳」給自己，每月轉今年的每月金額。</li>
@@ -585,6 +756,7 @@ function renderPlanK(el, mine) {
   const row = (k) => { const P = Wd ? Wd.plans[k] : null; const D = PK_WD[k]; if (!P) return "";
     return `<tr data-pw="${k}" style="cursor:pointer;${k === wdSel ? "background:var(--chip)" : ""}"><td style="min-width:9.5em">${k === wdSel ? "●" : "○"} <b>${esc(D.n)}</b>${D.star ? " ⭐" : ""}</td><td class="r num">${wan(P.first * cap)}</td><td class="r num">${wan(P.avg6_10.med * cap)}</td><td class="r num">${wan(P.avg11_20.med * cap)}</td><td class="r num">${wan(P.avg21_30.med * cap)}</td><td class="r num">${wan(P.tot.med * cap)}</td><td class="r num">${wan(P.y30.v_med * cap)}</td><td class="r num">${pct(P.stop_any, 0)}</td><td class="r num">${pct(P.y30.below, 0)}</td></tr>`; };
   const D = PK_WD[wdSel], P = Wd ? Wd.plans[wdSel] : null;
+  h += `<details style="margin-top:12px"><summary>舊版：第 6 年才開始領的五種領法和計算機（留著對照；現在請用上面的「提領方法」）</summary>`;
   h += `<div class="card" style="margin-top:12px" id="pk-wd"><h3>動態領取：五種領法，自己選</h3>
     <div class="row small" style="gap:8px;margin-bottom:6px"><span class="seg"><button type="button" data-pk-world="hist" class="${world === "hist" ? "on" : ""}">未來像過去（照歷史洗牌）</button><button type="button" data-pk-world="slow" class="${world === "slow" ? "on" : ""}">未來變差（報酬砍半）</button></span><span class="muted">都是第 6 年開始領、中位數；點一列看細節；表格可以左右滑</span></div>
     <div class="banner ${world === "hist" ? "warn" : "info"} small">${world === "hist" ? `這張表現在是<b>「未來像過去」</b>的樂觀算法：固定最安全額是 <b>${Wd ? wan(Wd.safe * cap) : "—"}</b>。上面建議規劃用的<b>保守估計只有 ${C("safe")}</b>，兩個不要混在一起看。` : `這張表現在是<b>「未來變差」</b>的悲觀算法（報酬砍半）：固定最安全額只有 ${Wd ? wan(Wd.safe * cap) : "—"}。`}</div>
@@ -602,8 +774,10 @@ function renderPlanK(el, mine) {
     <form id="pk-ty" class="grid g4"><label class="f">年初總資產<input name="a" type="number" inputmode="numeric" value="${a0}"></label><label class="f">去年報酬（%）<input name="g" type="number" step="0.1" value="${ty.g ?? ""}" placeholder="例如 12.5"></label><label class="f">第幾年開始領後的第幾年<input name="n" type="number" value="${ty.n ?? 1}"></label><div class="row"><button type="submit">算</button></div></form>
     <div id="pk-ty-out" class="small" style="margin-top:8px"></div>
     <div class="muted small">去年報酬：看「資金」頁的總損益，或「提領」頁的「去年實際賺多少」。「第幾年」：第 6 年 1 月第一次領就填 1。</div></div>`;
+  h += `</details>`;
   el.innerHTML = h;
   bindPlanList(el, renderPlan);
+  bindWd7(renderPlan);
   $("#pick-plan").addEventListener("click", () => { LS.set("myplan", "PK"); renderPlan(); });
   $("#plan-st").addEventListener("change", e => { if (e.target.value) LS.set("planstart", e.target.value + "-01"); renderPlan(); });
   $("#pk-cap").addEventListener("change", e => { LS.set("pk_cap", +e.target.value || 6_000_000); renderPlan(); });
@@ -1160,6 +1334,7 @@ function renderHome() {
   const sig = newSignals(sls);
   const st = staleList();
   let h = fallbackBanner() + signalCard(sls);
+  h += wd7Banner();
   h += capCard(sls, C, H) + nextOrdersCard(sls, C, H, sig);
   // 1) 新訊號：大橫幅（依持股算要買賣多少）
   for (const s of sig) {
@@ -1223,6 +1398,7 @@ function renderHome() {
     <div class="card kpi"><div class="l">美元匯率</div><div class="v num">${fmt(fx(), 2)}</div><div class="muted small">${esc(LIVE.status.FX ? LIVE.status.FX.last : "")}</div></div></div>`;
   h += compareCard("home");
   el.innerHTML = h;
+  bindWd7Banner();
   el.querySelectorAll("[data-ack]").forEach(b => b.addEventListener("click", () => { const a = LS.get("ack", {}); a[b.dataset.ack] = 1; LS.set("ack", a); renderHome(); }));
   bindCapCard();
   bindPlan(renderHome);
