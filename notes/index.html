@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>隨手記</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="隨手記">
+<meta name="theme-color" content="#14191d">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<header class="top">
+  <h1>隨手記</h1>
+  <button id="btnSet" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+</header>
+
+<form id="composer" autocomplete="off">
+  <div class="field">
+    <input id="text" type="text" enterkeyhint="done" placeholder="明天下午3點 看牙醫" aria-label="要記的事" autocapitalize="sentences">
+    <button id="add" aria-label="記下來"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+  <div class="chips" id="chips">
+    <button type="button" class="when" id="when" hidden></button>
+    <label class="chip pick">選時間<input type="datetime-local" id="pick" aria-label="選日期和時間"></label>
+    <button type="button" class="chip" data-t="1小時後">1小時後</button>
+    <button type="button" class="chip" data-t="今晚8點">今晚</button>
+    <button type="button" class="chip" data-t="明天早上9點">明天早上</button>
+    <button type="button" class="chip" data-t="下週一早上9點">下週一</button>
+  </div>
+</form>
+
+<p id="install" class="note" hidden>先加到主畫面再開始記。Safari 裡記的東西，不會帶到主畫面的版本。<button type="button" id="howInstall">怎麼加</button></p>
+
+<main id="main"></main>
+
+<div id="toast" role="status" hidden></div>
+<dialog id="sheet"></dialog>
+<script src="parse.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
