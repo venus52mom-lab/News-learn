@@ -1,15 +1,15 @@
 "use strict";
 /* 隨手記：所有內容只存在這支手機的 localStorage，不會上傳到 GitHub 或任何地方。 */
-const KEY = "suishouji.items", CFG = "suishouji.cfg", SC = "隨手記提醒";
+const BOARD = "suishouji.board", KEY = "suishouji.items", CFG = "suishouji.cfg", SC = "隨手記提醒";
 const $ = s => document.querySelector(s);
-const sheet = $("#sheet"), toastEl = $("#toast");
+const board = $("#board"), sheet = $("#sheet"), toastEl = $("#toast");
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 let items = load(KEY, []);
 let cfg = Object.assign({via: null, lead: 10, auto: true}, load(CFG, {}));
-let picked = null, plain = false, showDone = false, lastCheck = Date.now(), toastT;
+let showDone = false, lastCheck = Date.now(), toastT;
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(items)); localStorage.setItem(CFG, JSON.stringify(cfg)); return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(items)); localStorage.setItem(CFG, JSON.stringify(cfg)); localStorage.setItem(BOARD, board.value); return true; }
   catch { toast("手機空間不足，這次沒有存到"); return false; }
 }
 function el(tag, props = {}, ...kids) {
@@ -45,40 +45,74 @@ function leftText(i) {
   return `還有 ${n} 天`;
 }
 
-/* ---------- 新增 ---------- */
-const input = $("#text");
-function reading() {
-  if (plain) return {title: input.value.trim(), due: null, allDay: false};
-  const r = parseNote(input.value);
-  return picked ? {title: r.title, due: picked, allDay: false} : r;
+/* ---------- 白板：寫什麼存什麼 ---------- */
+try { board.value = localStorage.getItem(BOARD) || ""; } catch {}
+const toBoard = lines => { if (lines.length) board.value = (board.value.trimEnd() + "\n" + lines.join("\n")).trim() + "\n"; };
+// 沒有時間的事都寫在白板上（舊版的筆記也搬過來）
+function moveNotes() {
+  const notes = items.filter(i => !i.due && !i.done); if (!notes.length) return;
+  toBoard(notes.map(i => i.text).filter(x => !board.value.includes(x))); items = items.filter(i => i.due || i.done); save();
 }
-function preview() {
-  const r = reading(), w = $("#when");
-  w.hidden = !r.due;
-  if (r.due) { w.textContent = whenText(r) + "　✕"; w.setAttribute("aria-label", `時間 ${whenText(r)}，按一下拿掉`); }
+function lineNow() {
+  const v = board.value, p = board.selectionStart, a = v.lastIndexOf("\n", p - 1) + 1, b = v.indexOf("\n", p);
+  const line = v.slice(a, b < 0 ? v.length : b);
+  if (line.trim() || p !== a || !a) return line;
+  return v.slice(v.lastIndexOf("\n", a - 2) + 1, a - 1);   // 剛按換行：看上一行
 }
-input.addEventListener("input", () => { if (!input.value) { plain = false; } preview(); });
-$("#when").addEventListener("click", () => { if (picked) picked = null; else plain = true; preview(); });
-$("#chips").addEventListener("pointerdown", e => { if (e.target.closest("button")) e.preventDefault(); });  // 鍵盤不要收起來
-$("#chips").addEventListener("click", e => {
-  const t = e.target.dataset.t; if (!t) return;
-  plain = false; picked = parseNote(t).due; preview(); input.focus(); $("#chips").scrollLeft = 0;
-});
-$("#pick").addEventListener("click", e => { if (!e.target.value) e.target.value = local(Math.ceil((Date.now() + 6e5) / 3e5) * 3e5); try { e.target.showPicker(); } catch {} });
-$("#pick").addEventListener("change", e => { const t = +new Date(e.target.value); if (t) { picked = t; plain = false; preview(); } });
-$("#composer").addEventListener("submit", e => {
-  e.preventDefault();
-  const r = reading();
-  if (!input.value.trim()) { input.focus(); return; }
-  const it = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: r.title, due: r.due, allDay: r.allDay, done: null, created: Date.now(), sent: null};
-  items.unshift(it);
-  if (!save()) { items.shift(); return; }
-  input.value = ""; picked = null; plain = false; $("#pick").value = ""; preview(); render();
+let hinted = null;
+function hint() {
+  const line = lineNow(), r = line.trim() ? parseNote(line) : {due: null};
+  hinted = r.due && !isLate(r) && !items.some(i => i.due === r.due && i.text === r.title) ? r : null;
+  $("#hint").hidden = !hinted;
+  if (hinted) $("#hintText").textContent = whenText(hinted);
+}
+let saveT;
+board.addEventListener("input", () => { clearTimeout(saveT); saveT = setTimeout(save, 200); hint(); });
+document.addEventListener("selectionchange", () => { if (document.activeElement === board) hint(); });
+addEventListener("pagehide", save);
+$("#hint").addEventListener("pointerdown", e => e.preventDefault());   // 鍵盤不要收起來
+$("#hintAdd").addEventListener("click", () => {
+  if (!hinted) return;
+  const it = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: hinted.title, due: hinted.due, allDay: hinted.allDay, done: null, created: Date.now(), sent: null};
+  items.unshift(it); if (!save()) { items.shift(); return; }
+  hint(); render();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
-  if (!it.due || isLate(it)) { toast(it.due ? "記好了，不過這個時間已經過了" : "記好了"); return; }
   if (cfg.via === "shortcut" && cfg.auto) return send(it);
-  toast(`記好了，${whenText(it)}`, "設提醒", () => send(it));
+  toast(`排好了，${whenText(it)}`, "設提醒", () => send(it));
 });
+$("#btnWipe").addEventListener("click", () => {
+  const old = board.value; if (!old.trim()) return toast("白板已經是空的");
+  board.value = ""; save(); hint();
+  toast("擦掉了", "復原", () => { board.value = old + board.value; save(); hint(); });
+});
+// 鍵盤出來時，白板縮到鍵盤上面
+const vv = window.visualViewport;
+function fit() {
+  const key = innerHeight - vv.height > 120;
+  $("#app").style.setProperty("--h", vv.height + "px"); $("#app").style.top = vv.offsetTop + "px";
+  document.documentElement.style.setProperty("--kb", Math.max(0, innerHeight - vv.height - vv.offsetTop) + "px");   // 訊息也要在鍵盤上面
+  $("#app").style.setProperty("--sb", key ? "0px" : "env(safe-area-inset-bottom)");
+}
+if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit(); }
+
+/* ---------- 月曆 ---------- */
+let shown = new Date(), sel = null;
+const showCal = on => { $("#calendar").hidden = !on; if (on) { board.blur(); shown = new Date(); sel = null; render(); $("#calendar").scrollTop = 0; } };
+$("#btnCal").addEventListener("click", () => showCal(true));
+$("#calBack").addEventListener("click", () => showCal(false));
+const turn = n => { shown = new Date(shown.getFullYear(), shown.getMonth() + n, 1); sel = null; render(); };
+$("#prev").addEventListener("click", () => turn(-1));
+$("#next").addEventListener("click", () => turn(1));
+function drawMonth() {
+  const y = shown.getFullYear(), mo = shown.getMonth(), g = $("#grid"), today = day0(Date.now());
+  $("#month").textContent = `${y} 年 ${mo + 1} 月`;
+  const busy = new Set(items.filter(i => i.due && !i.done).map(i => day0(i.due)));
+  g.replaceChildren(...[..."日一二三四五六"].map(w => el("b", {}, w)), ...Array.from({length: new Date(y, mo, 1).getDay()}, () => el("i")),
+    ...Array.from({length: new Date(y, mo + 1, 0).getDate()}, (_, k) => {
+      const t = +new Date(y, mo, k + 1), has = busy.has(t);
+      return el("button", {className: [has && "has", t === today && "today", t === sel && "sel"].filter(Boolean).join(" "), ariaLabel: `${mo + 1} 月 ${k + 1} 日${has ? "，有事" : ""}`, ariaPressed: String(t === sel), onclick: () => { sel = sel === t ? null : t; render(); }}, String(k + 1));
+    }));
+}
 
 /* ---------- 送去會響的地方 ---------- */
 function alarmAt(i) {
@@ -107,31 +141,19 @@ const isSent = i => i.sent && i.sent.due === i.due;
 
 /* ---------- 畫面 ---------- */
 function render() {
-  const open = items.filter(i => !i.done), timed = open.filter(i => i.due).sort((a, b) => a.due - b.due);
-  const late = timed.filter(isLate), up = timed.filter(i => !isLate(i)), next = up[0];
-  const rest = up.slice(1), notes = open.filter(i => !i.due), done = items.filter(i => i.done).sort((a, b) => b.done - a.done);
-  const m = $("#main"); m.replaceChildren();
-  if (next) m.append(hero(next));
+  drawMonth();
+  const inDay = i => !sel || (i.due && day0(i.due) === sel);
+  const timed = items.filter(i => i.due && !i.done && inDay(i)).sort((a, b) => a.due - b.due), done = items.filter(i => i.done && inDay(i)).sort((a, b) => b.done - a.done);
+  const late = timed.filter(isLate), up = timed.filter(i => !isLate(i)), m = $("#main"); m.replaceChildren();
   const group = (name, list, cls = "") => { if (list.length) m.append(el("h2", {className: cls}, name), el("ul", {}, list.map(row))); };
   group("過了時間還沒做", late, "late");
-  group("今天", rest.filter(i => dayDiff(i.due) === 0));
-  group("明天", rest.filter(i => dayDiff(i.due) === 1));
-  group("之後", rest.filter(i => dayDiff(i.due) > 1));
-  group("筆記", notes);
-  if (!open.length) m.append(el("p", {className: "empty"}, el("b", {}, done.length ? "都做完了" : "還沒有記任何事"), "直接打字就好。句子裡有日期或時間，會自動排進去，例如「12/28 下午3點 剪頭髮」。"));
+  if (sel) group(dayWord(sel), up);
+  else { group("今天", up.filter(i => dayDiff(i.due) === 0)); group("明天", up.filter(i => dayDiff(i.due) === 1)); group("之後", up.filter(i => dayDiff(i.due) > 1)); }
+  if (!timed.length) m.append(el("p", {className: "empty"}, sel ? `${dayWord(sel)}沒有事` : "在白板寫「明天下午3點 看牙醫」，再按「排進月曆」，就會出現在這裡。"));
   if (done.length) {
     m.append(el("button", {className: "fold", ariaExpanded: String(showDone), onclick: () => { showDone = !showDone; render(); }}, `${showDone ? "收起" : "看"}已完成 ${done.length} 件`));
-    if (showDone) m.append(el("ul", {}, done.slice(0, 100).map(row)), el("button", {className: "fold", onclick: clearDone}, "清掉已完成"));
+    if (showDone) m.append(el("ul", {}, done.slice(0, 100).map(row)), sel ? "" : el("button", {className: "fold", onclick: clearDone}, "清掉已完成"));
   }
-}
-function hero(i) {
-  return el("section", {className: "next", ariaLabel: "下一件事"},
-    el("button", {className: "t", onclick: () => edit(i)}, i.text),
-    el("div", {className: "left", id: "left"}, leftText(i)),
-    el("button", {className: "slab", onclick: () => edit(i)}, el("small", {}, dayWord(i.due)), el("b", {}, i.allDay ? "整天" : hm(i.due))),
-    el("div", {className: "row2"},
-      el("button", {className: "btn", onclick: () => finish(i)}, "完成"),
-      el("button", {className: "btn", onclick: () => isSent(i) ? edit(i) : send(i)}, isSent(i) ? "已送出提醒" : "設提醒")));
 }
 function row(i) {
   return el("li", {className: i.done ? "done" : isLate(i) ? "late" : ""},
@@ -174,9 +196,9 @@ function edit(i) {
     el("label", {className: "f"}, "日期", d), el("label", {className: "f"}, "時間", t),
     i.due && i.sent ? el("p", {style: "margin:14px 0 0"}, isSent(i) ? "提醒已經送出。改了時間要再設一次，舊的請到原本的 App 刪掉。" : "時間改過了，要再設一次提醒。") : null,
     el("div", {className: "stack"},
-      el("button", {className: "btn main", onclick: () => { keep(); closeSheet(); }}, "存好"),
+      el("button", {className: "btn main", onclick: () => { keep(); moveNotes(); render(); closeSheet(); }}, "存好"),
       el("button", {className: "btn", onclick: () => { keep(); if (!i.due) return toast("先選日期或時間"), closeSheet(); if (isLate(i)) return toast("這個時間已經過了"), closeSheet(); send(i); }}, "存好並設提醒"),
-      i.due ? el("button", {className: "btn", onclick: () => { d.value = t.value = ""; keep(); closeSheet(); }}, "拿掉時間，當筆記") : null,
+      i.due ? el("button", {className: "btn", onclick: () => { d.value = t.value = ""; keep(); moveNotes(); render(); closeSheet(); toast("寫回白板了"); }}, "拿掉時間，寫回白板") : null,
       el("button", {className: "btn bad", onclick: () => { const k = items.indexOf(i); items.splice(k, 1); save(); render(); closeSheet(); toast("刪掉了", "復原", () => { items.splice(k, 0, i); save(); render(); }); }}, "刪除"),
       el("button", {className: "btn", onclick: closeSheet}, "取消")));
 }
@@ -209,21 +231,21 @@ function setupShortcut(i) {
 }
 function settings() {
   const lead = el("select", {className: "in", onchange: e => { cfg.lead = +e.target.value; save(); }}, [[0, "準時"], [5, "5 分鐘前"], [10, "10 分鐘前"], [30, "30 分鐘前"], [60, "1 小時前"], [1440, "1 天前"]].map(([v, t]) => el("option", {value: v, selected: v === cfg.lead}, t)));
-  const auto = el("select", {className: "in", onchange: e => { cfg.auto = e.target.value === "1"; save(); }}, el("option", {value: "1", selected: cfg.auto}, "記完自動送出提醒"), el("option", {value: "0", selected: !cfg.auto}, "我自己按「設提醒」"));
+  const auto = el("select", {className: "in", onchange: e => { cfg.auto = e.target.value === "1"; save(); }}, el("option", {value: "1", selected: cfg.auto}, "自動送出提醒"), el("option", {value: "0", selected: !cfg.auto}, "我自己按「設提醒」"));
   openSheet(el("h3", {}, "設定"),
     el("p", {}, "提醒送到：" + ({shortcut: "iPhone 提醒事項", google: "Google 日曆"}[cfg.via] || "還沒設定")),
     cfg.via !== "google" ? el("label", {className: "f"}, "什麼時候提醒", lead) : el("p", {}, "提前多久通知，請在 Google 日曆裡設定。"),
-    cfg.via === "shortcut" ? el("label", {className: "f"}, "記下有時間的事", auto) : null,
+    cfg.via === "shortcut" ? el("label", {className: "f"}, "排進月曆後", auto) : null,
     el("div", {className: "stack"}, el("button", {className: "btn", onclick: () => openSetup()}, cfg.via ? "換提醒方式" : "設定提醒")),
     el("hr"),
-    el("p", {}, `${items.length} 件事都只存在這支手機。刪掉主畫面的圖示，資料也會一起不見，換手機或刪除前請先備份。`),
+    el("p", {}, `白板和月曆都只存在這支手機。刪掉主畫面的圖示，資料也會一起不見，換手機或刪除前請先備份。`),
     el("div", {className: "stack"},
       el("button", {className: "btn", onclick: backup}, "備份"),
       el("button", {className: "btn", onclick: restore}, "還原備份"),
       el("button", {className: "btn main", onclick: closeSheet}, "關閉")));
 }
 async function backup() {
-  const text = JSON.stringify({app: "suishouji", items});
+  const text = JSON.stringify({app: "suishouji", board: board.value, items});
   try {
     const f = new File([text], `隨手記備份-${local(Date.now()).slice(0, 10)}.txt`, {type: "text/plain"});
     if (navigator.canShare?.({files: [f]})) return await navigator.share({files: [f]});
@@ -233,9 +255,11 @@ async function backup() {
 function restore() {
   const merge = text => {
     try {
-      const got = JSON.parse(text).items.filter(i => i && typeof i.id === "string" && typeof i.text === "string");
+      const bk = JSON.parse(text), got = bk.items.filter(i => i && typeof i.id === "string" && typeof i.text === "string");
       const have = new Set(items.map(i => i.id)), add = got.filter(i => !have.has(i.id)).map(i => ({id: i.id, text: i.text, due: Number.isFinite(i.due) ? i.due : null, allDay: !!i.allDay, done: i.done || null, created: i.created || 0, sent: i.sent || null}));
-      items = items.concat(add); save(); render(); closeSheet(); toast(`還原了 ${add.length} 件`);
+      items = items.concat(add);
+      if (typeof bk.board === "string" && bk.board.trim() && !board.value.includes(bk.board.trim())) toBoard([bk.board.trim()]);
+      moveNotes(); save(); render(); closeSheet(); toast("還原好了");
     } catch { toast("這不是隨手記的備份"); err.hidden = false; }
   };
   const err = el("p", {hidden: true, style: "color:var(--late);margin-top:12px"}, "讀不到內容，請確認是隨手記的備份。");
@@ -266,11 +290,11 @@ function tick() {
   if (!hit || sheet.open) lastCheck = now;
   const n = open.filter(isLate).length;
   if (n !== lateN || dayDiff(0) !== lastDay) { lateN = n; lastDay = dayDiff(0); render(); }
-  else { const l = $("#left"), next = open.filter(i => !isLate(i)).sort((a, b) => a.due - b.due)[0]; if (l && next) l.textContent = leftText(next); }
 }
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); render(); } });
-addEventListener("storage", e => { if (e.key === KEY) { items = load(KEY, []); render(); } });
+addEventListener("storage", e => { if (e.key === KEY) { items = load(KEY, []); render(); }
+  if (e.key === BOARD) board.value = e.newValue || ""; });
 
 /* ---------- 加到主畫面 ---------- */
 const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
@@ -279,4 +303,4 @@ $("#howInstall").addEventListener("click", () => openSheet(el("h3", {}, "加到�
   el("ol", {}, el("li", {}, "用 Safari 打開這一頁。"), el("li", {}, "按「分享」圖示（方框加向上箭頭）。沒看到就先按「⋯」。"), el("li", {}, "往下找「加入主畫面」，沒有就按「更多」或「檢視更多」。"), el("li", {}, "「以網頁 App 打開」保持開啟，按「加入」。"), el("li", {}, "之後都從主畫面的「隨手記」打開。")),
   el("button", {className: "btn main", style: "width:100%", onclick: closeSheet}, "知道了")));
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-lateN = items.filter(isLate).length; render(); preview();
+lateN = items.filter(isLate).length; moveNotes(); render(); hint();

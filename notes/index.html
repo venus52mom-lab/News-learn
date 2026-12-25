@@ -6,43 +6,42 @@
 <title>隨手記</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="隨手記">
-<meta name="theme-color" content="#14191d">
+<meta name="theme-color" content="#fdfdfb">
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
-<header class="top">
-  <h1>隨手記</h1>
-  <button id="btnSet" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
-</header>
+<div id="app">
+  <header class="top">
+    <button id="btnWipe" class="icon" aria-label="擦掉整面白板"><svg viewBox="0 0 24 24"><path d="M9 19h11M5.5 14.5l8-8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L13 19H9.5l-4-4a.4.4 0 0 1 0-.5zM10 10l6 6"/></svg></button>
+    <span></span>
+    <button id="btnSet" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+    <button id="btnCal" class="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M8 3v4M16 3v4M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>月曆</button>
+  </header>
+  <p id="install" class="note" hidden>先加到主畫面再開始寫。Safari 裡寫的字，不會帶到主畫面的版本。<button type="button" id="howInstall">怎麼加</button></p>
+  <textarea id="board" aria-label="白板" placeholder="按這裡開始寫" spellcheck="false" autocapitalize="off"></textarea>
+  <div id="hint" hidden><span id="hintText"></span><button id="hintAdd">排進月曆</button></div>
+</div>
 
-<form id="composer" autocomplete="off">
-  <div class="field">
-    <input id="text" type="text" enterkeyhint="done" placeholder="明天下午3點 看牙醫" aria-label="要記的事" autocapitalize="sentences">
-    <button id="add" aria-label="記下來"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-  </div>
-  <div class="chips" id="chips">
-    <button type="button" class="when" id="when" hidden></button>
-    <label class="chip pick">選時間<input type="datetime-local" id="pick" aria-label="選日期和時間"></label>
-    <button type="button" class="chip" data-t="1小時後">1小時後</button>
-    <button type="button" class="chip" data-t="今晚8點">今晚</button>
-    <button type="button" class="chip" data-t="明天早上9點">明天早上</button>
-    <button type="button" class="chip" data-t="下週一早上9點">下週一</button>
-  </div>
-</form>
-
-<p id="install" class="note" hidden>先加到主畫面再開始記。Safari 裡記的東西，不會帶到主畫面的版本。<button type="button" id="howInstall">怎麼加</button></p>
-
-<main id="main"></main>
+<section id="calendar" hidden aria-label="月曆">
+  <header class="top">
+    <button id="calBack" class="cal">回白板</button><span></span>
+    <button id="prev" class="icon" aria-label="上個月"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button id="next" class="icon" aria-label="下個月"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </header>
+  <h1 id="month"></h1>
+  <div id="grid"></div>
+  <main id="main"></main>
+</section>
 
 <div id="toast" role="status" hidden></div>
 <dialog id="sheet"></dialog>
-<script src="parse.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="parse.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
