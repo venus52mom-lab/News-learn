@@ -2242,7 +2242,7 @@ function obsCard() {
 /* ---------------- 歷史：20 年進出場標記、每次賺賠 ---------------- */
 const HC = [["jk", "積電穩金進取（主角）", "--gold", ["TW50h"]], ["jg", "穩金組合", "--pos", ["TW50h"]], ["nc_B", "台美金三腳", "--us", ["TW50h", "TQQQ200"]], ["rb4", "RB-4", "--tw", ["TW50h"]], ["ref_631", "00631L 長抱", "--warn-fg", []], ["ref_0050", "0050 長抱", "--pos", []]];
 const SIGN = { TW50h: "00631L 回撤出場", TQQQ200: "TQQQ 趨勢（QQQ 200 日線）" };
-function histOpt() { return Object.assign({ sel: ["jk", "jg"], mk: true, log: true, per: "all", sig: ["TW50h"] }, LS.get("hopt2", {})); }
+function histOpt() { return Object.assign({ sel: ["jk", "jg"], mk: true, log: true, per: "all", sig: ["TW50h"], tm: "amt" }, LS.get("hopt2", {})); }
 const PER = { all: ["全部", "2006-01-01", "2099-12-31"], a: ["2006–2012", "2006-01-01", "2012-12-31"], b: ["2013–2019", "2013-01-01", "2019-12-31"], c: ["2020 至今", "2020-01-01", "2099-12-31"] };
 function histScale(Hs) {          // 舊的 Yahoo 歷史是分割前的價格尺度 → 換成現在 00631L 的價格（跟元大 App 看到的一樣）
   const L = (LIVE.bench || {})["00631L"]; if (!L) return 1;
@@ -2263,6 +2263,25 @@ function renderHist() {
     return `<tr><td><b>${esc(SIGN[k])}</b></td><td class="r num">${T.length}</td><td class="r num">${pct(w.length / T.length, 0)}</td><td class="r num pos">${spct(avg(w), 1)}</td><td class="r num neg">${spct(avg(l), 1)}</td><td class="r num pos">${spct(Math.max(...r), 0)}</td><td class="r num neg">${spct(Math.min(...r), 1)}</td><td class="r num">${fmt(avg(T.map(t => t.days)), 0)} 天</td></tr>`; };
   const tlist = o.sig.flatMap(k => Hs.tr[k].filter(t => t.in >= p0 && t.in <= p1).map(t => ({ ...t, k }))).sort((a, b) => a.in < b.in ? 1 : -1);
   const live = sleevesNow().find(x => x.key === "TW50h");
+  // 每次下單金額：組合在期間開始時是 600 萬。照規則＝進場那週的組合總資產 × 00631L 比例（每月調比例，所以賺了部位變大、賠了變小）
+  const START = 6e6, WT = { jk: .25, jg: .37 };
+  const ixS = Hs.d.findIndex(d => d >= p0);
+  const wkAt = d => { let lo = ixS, hi = Hs.d.length - 1, r = ixS; while (lo <= hi) { const m = (lo + hi) >> 1; if (Hs.d[m] <= d) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
+  const MON = {};  // MON[key] = { rule: Map(in→{amt,pl}), own, fix, sumRule, sumOwn, sumFix, n }
+  { const T6 = Hs.tr.TW50h.filter(t => t.in >= p0 && t.in <= p1).slice().sort((a, b) => a.in < b.in ? -1 : 1);
+    for (const k of Object.keys(WT)) { if (!Hs.eq[k] || ixS < 0) continue; const w = WT[k], base = Hs.eq[k][ixS]; let own = START * w; const R = { rule: new Map(), sumRule: 0, sumOwn: 0, sumFix: 0, n: T6.length, own0: START * w };
+      for (const t of T6) { const amt = START * Hs.eq[k][wkAt(t.in)] / base * w; R.rule.set(t.in, { amt, pl: amt * t.ret, own, plOwn: own * t.ret }); R.sumRule += amt * t.ret; R.sumOwn += own * t.ret; own *= 1 + t.ret; R.sumFix += START * w * t.ret; }
+      { let st = 0, c = 1; R.mxL = 0; R.worst = 1; R.worstN = 0; for (const t of T6) { if (t.ret <= 0) { st++; c *= 1 + t.ret; R.mxL = Math.max(R.mxL, st); if (c < R.worst) { R.worst = c; R.worstN = st; } } else { st = 0; c = 1; } } }
+      R.ownEnd = own; R.last = T6.length ? R.rule.get(T6[T6.length - 1].in).amt : null; MON[k] = R; } }
+  const monCell = (k, t) => { const m = MON[k] && MON[k].rule.get(t.in); if (!m) return `<td class="r muted">—</td>`; const c = m.pl > 0 ? "pos" : "neg";
+    return `<td class="r num">下 ${wan(m.amt)}<br><b class="${c}">${m.pl > 0 ? "+" : "−"}${wan(Math.abs(m.pl))}</b></td>`; };
+  const sumCard = MON.jk ? (() => { const J = MON.jk, G = MON.jg; const sg = v => `<b class="${v >= 0 ? "pos" : "neg"}">${v >= 0 ? "+" : "−"}${wan(Math.abs(v))}</b>`;
+    return `<div class="banner info small" style="margin-top:8px"><b>賠了下次就下少一點、賺了下次就下多一點</b>（${esc(PER[o.per][0])}，組合一開始 600 萬，${J.n} 次進場）：
+      <div class="tw"><table class="tbl small" style="margin-top:6px"><tr><th>下單方式</th><th class="r">積電穩金進取<br><span class="muted">（00631L 一開始 ${wan(J.own0)}）</span></th>${G ? `<th class="r">穩金組合<br><span class="muted">（一開始 ${wan(G.own0)}）</span></th>` : ""}</tr>
+        <tr><td><b>照規則</b>：每次用「當時總資產 × 比例」下單（控制台就是這樣算）</td><td class="r num">00631L 累計 ${sg(J.sumRule)}<br><span class="muted">最後一次下 ${wan(J.last)}</span></td>${G ? `<td class="r num">${sg(G.sumRule)}<br><span class="muted">最後一次下 ${wan(G.last)}</span></td>` : ""}</tr>
+        <tr><td>只用 00631L 這份剩下的錢（不從別的部位補）</td><td class="r num">${sg(J.sumOwn)}<br><span class="muted">${wan(J.own0)} → ${wan(J.ownEnd)}</span></td>${G ? `<td class="r num">${sg(G.sumOwn)}<br><span class="muted">${wan(G.own0)} → ${wan(G.ownEnd)}</span></td>` : ""}</tr>
+        <tr><td>每次都固定下一樣多（不管之前賺賠）</td><td class="r num">${sg(J.sumFix)}</td>${G ? `<td class="r num">${sg(G.sumFix)}</td>` : ""}</tr></table></div>
+      <div style="margin-top:4px">賠的時候每次只賠一點點（這段期間最長連賠 ${J.mxL} 次；連賠最慘的一段是 ${J.worstN} 次，部位縮到原本的 ${pct(J.worst, 0)}），賺的時候一次賺很多，而且賺完下次是用變大的錢去賺，所以<b>「賠了就下少一點」不會讓你 cover 不回來，反而比固定金額多賺很多</b>。逐筆明細的金額就是照規則算的。</div></div>`; })() : "";
   let h = `<h2>20 年歷史：什麼時候進場、出場，每次賺多少</h2>
     <div class="card"><div class="row small" style="gap:6px 14px"><b>要比較的組合：</b>${HC.map(([k, n]) => chk("sel", k, o.sel.includes(k), n)).join("")}</div>
       <div class="row small" style="gap:8px;margin-top:8px">${seg("per", Object.entries(PER).map(([k, v]) => [k, v[0]]))}${seg("log", [[true, "對數"], [false, "一般"]])}${seg("mk", [[true, "顯示進出場"], [false, "不顯示"]])}</div>
@@ -2270,12 +2289,14 @@ function renderHist() {
       <div class="small muted">▲ 綠＝進場（買滿）　◆ 橘＝減半或從減半加回　▼ 紅＝全部出場。標記畫在那個組合自己的線上：積電穩金進取、穩金組合和 RB-4 只標 00631L（台積電、黃金、QQQ 都是長抱，沒有進出場）（RB-4 的幣策略交易太多、這裡不畫），台美金三腳另外標 TQQQ（藍色邊框）。長抱的組合沒有進出場。每週一個點，標記在訊號那天所在的那一週。</div></div>
     <div class="card" style="margin-top:12px"><h3>每一次進場，賺還是賠</h3>
       <div class="row small" style="gap:6px 14px">${Object.keys(SIGN).map(k => chk("sig", k, o.sig.includes(k), SIGN[k] + (k === "TW50h" ? "（每個組合都有）" : "（只有台美金三腳）"))).join("")}</div>
+      <div class="row small" style="gap:8px;margin-top:8px">長條圖顯示：${seg("tm", [["amt", "每次賺賠金額（積電穩金進取，照規則）"], ["pct", "每次報酬 %"]])}</div>
       <div class="chart" style="height:280px;margin-top:8px"><canvas id="c-trade"></canvas></div>
       <div class="tw"><table class="tbl small" style="margin-top:8px"><tr><th>訊號</th><th class="r">進場次數</th><th class="r">賺錢的比例</th><th class="r">賺的平均</th><th class="r">賠的平均</th><th class="r">最多賺</th><th class="r">最多賠</th><th class="r">平均抱多久</th></tr>${Object.keys(SIGN).map(statRow).join("")}</table></div>
+      ${sumCard}
       <div class="banner info small" style="margin-top:8px"><b>怎麼看</b>：趨勢策略<b>賺錢的次數少（大約 2～3 成），但賺的時候賺很多、賠的時候賠很少</b>。大部分進場會在幾天到幾週內小賠出場（被洗掉），真正賺錢的是少數幾次大行情，一次就把好幾次小賠賺回來。所以連續小賠好幾次是正常的，<b>不要因為連賠就不照訊號做</b>，下一次大行情可能就在後面。</div>
-      <details open><summary>逐筆明細（${PER[o.per][0]}，${tlist.length} 筆，最新在上）</summary><div class="tw"><table class="tbl small"><tr><th>訊號</th><th>進場（收盤）</th><th>出場（收盤）</th><th class="r">天數</th><th class="r">進場價</th><th class="r">出場價</th><th class="r">這次報酬</th><th class="r">對積電穩金進取<br><span class="muted">（25%）</span></th><th class="r">對穩金組合<br><span class="muted">（37%）</span></th></tr>
-        ${tlist.map(t => `<tr><td>${t.k === "TW50h" ? "00631L" : "TQQQ"}</td><td class="num">${esc(t.in)}</td><td class="num">${t.open ? "<b>還抱著</b>" : esc(t.out)}</td><td class="r num">${t.days}</td><td class="r num">${fmt(t.pin, 2)}</td><td class="r num">${fmt(t.pout, 2)}</td><td class="r num ${t.ret > 0 ? "pos" : "neg"}"><b>${spct(t.ret)}</b>${t.half ? `<span class="muted">（中間減半 ${t.half} 次）</span>` : ""}</td>${t.k === "TW50h" ? `<td class="r num ${t.ret > 0 ? "pos" : "neg"}">${spct(t.ret * .25, 2)}<br><span class="muted">${wan(6e6 * .25 * t.ret)}</span></td><td class="r num ${t.ret > 0 ? "pos" : "neg"}">${spct(t.ret * .37, 2)}<br><span class="muted">${wan(6e6 * .37 * t.ret)}</span></td>` : `<td class="r muted">—</td><td class="r muted">—</td>`}</tr>`).join("")}</table></div>
-        <div class="muted small">報酬＝那一段持有期間「這個部位」的報酬：有減半的話，減半那段只算一半，空出來的錢算銀行利息；已經扣買賣成本。「對組合」＝這次報酬 × 那個組合放在 00631L 的比例（換算成整個組合賺賠幾 %），下面的金額是假設組合 600 萬（例如 00631L 賺 +40%，積電穩金進取整組約 +10%、約 60 萬）；兩個組合的 00631L 進出場日期完全一樣，只是比例不同。價格是還原價，已經換成跟現在元大 App 一樣的尺度（分割、配息都調整過，所以早年的價格會很小；00631L 2014 年 10 月上市前是用 2 倍 0050 模擬的）；TQQQ 的價格欄是 QQQ（看訊號用的），報酬是 TQQQ 的（2010 年上市前用 3 倍 QQQ 模擬）。資料到 ${esc(STAT.end)}${live ? `；之後 00631L 現在是 <b>${stateName(live.stateNow)}</b>${live.last_change ? `（${esc(live.last_change.date)} ${stateName(live.last_change.from)} → ${stateName(live.last_change.to)}）` : ""}，看「主角」頁` : ""}。</div></details></div>`;
+      <details open><summary>逐筆明細（${PER[o.per][0]}，${tlist.length} 筆，最新在上）</summary><div class="tw"><table class="tbl small"><tr><th>訊號</th><th>進場（收盤）</th><th>出場（收盤）</th><th class="r">天數</th><th class="r">進場價</th><th class="r">出場價</th><th class="r">這次報酬</th><th class="r">積電穩金進取<br><span class="muted">這次下多少／賺賠</span></th><th class="r">穩金組合<br><span class="muted">這次下多少／賺賠</span></th></tr>
+        ${tlist.map(t => `<tr><td>${t.k === "TW50h" ? "00631L" : "TQQQ"}</td><td class="num">${esc(t.in)}</td><td class="num">${t.open ? "<b>還抱著</b>" : esc(t.out)}</td><td class="r num">${t.days}</td><td class="r num">${fmt(t.pin, 2)}</td><td class="r num">${fmt(t.pout, 2)}</td><td class="r num ${t.ret > 0 ? "pos" : "neg"}"><b>${spct(t.ret)}</b>${t.half ? `<span class="muted">（中間減半 ${t.half} 次）</span>` : ""}</td>${t.k === "TW50h" ? monCell("jk", t) + monCell("jg", t) : `<td class="r muted">—</td><td class="r muted">—</td>`}</tr>`).join("")}</table></div>
+        <div class="muted small">報酬＝那一段持有期間「這個部位」的報酬：有減半的話，減半那段只算一半，空出來的錢算銀行利息；已經扣買賣成本。「這次下多少」＝組合在這段期間一開始是 600 萬，照組合的歷史走勢算到進場那一週的總資產，再乘以放在 00631L 的比例（積電穩金進取 25%、穩金組合 37%）；之前賺了，這次就下得比較多，之前賠了，這次就下得比較少，跟控制台叫你下單的算法一樣（總資產 × 比例，每月調一次）。「賺賠」＝這次下的錢 × 這次報酬。總資產用每週的數字，跟實際每天的會差一點點。兩個組合的 00631L 進出場日期完全一樣，只是比例不同。價格是還原價，已經換成跟現在元大 App 一樣的尺度（分割、配息都調整過，所以早年的價格會很小；00631L 2014 年 10 月上市前是用 2 倍 0050 模擬的）；TQQQ 的價格欄是 QQQ（看訊號用的），報酬是 TQQQ 的（2010 年上市前用 3 倍 QQQ 模擬）。資料到 ${esc(STAT.end)}${live ? `；之後 00631L 現在是 <b>${stateName(live.stateNow)}</b>${live.last_change ? `（${esc(live.last_change.date)} ${stateName(live.last_change.from)} → ${stateName(live.last_change.to)}）` : ""}，看「主角」頁` : ""}。</div></details></div>`;
   { const PK = pool(MAIN_POOL), PJ = pool("jg"), P0 = pool("ref_0050");
     if (PK) { const yrs = PK.years.map(y => y[0]); const gy = (P, Y) => { const y = P && P.years.find(q => q[0] === Y); return y ? y[1] : null; };
       const cell = v => v == null ? `<td class="r muted">—</td>` : `<td class="r num ${v >= 0 ? "pos" : "neg"}">${spct(v, 0)}</td>`;
@@ -2314,12 +2335,14 @@ function renderHist() {
         tooltip: { callbacks: { label: c => { const e = c.raw && c.raw.e; return e ? `${c.dataset.label}：${e.d} 收 ${fmt(e.px, 2)}（${stateName(e.f)} → ${stateName(e.t)}）` : `${c.dataset.label}: ${(+c.parsed.y).toFixed(2)}x`; } } } } } });
   // 圖 2：每次賺賠
   if (charts["c-trade"]) charts["c-trade"].destroy();
-  const tl = [...tlist].reverse();
-  charts["c-trade"] = new Chart($("#c-trade"), { type: "bar", data: { labels: tl.map(t => t.in), datasets: [{ label: "每次報酬", data: tl.map(t => t.ret * 100),
+  const amtMode = o.tm === "amt" && MON.jk;
+  const tl = [...tlist].reverse().filter(t => !amtMode || t.k === "TW50h");
+  const yv = t => amtMode ? MON.jk.rule.get(t.in).pl / 1e4 : t.ret * 100;
+  charts["c-trade"] = new Chart($("#c-trade"), { type: "bar", data: { labels: tl.map(t => t.in), datasets: [{ label: amtMode ? "每次賺賠（萬）" : "每次報酬", data: tl.map(yv),
       backgroundColor: tl.map(t => t.ret > 0 ? cssVar("--pos") : cssVar("--neg")), borderColor: tl.map(t => t.k === "TQQQ200" ? cssVar("--us") : "transparent"), borderWidth: tl.map(t => t.k === "TQQQ200" ? 2 : 0) }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false,
-      scales: { x: { ticks: { maxTicksLimit: 6, color: cssVar("--muted") }, grid: { display: false } }, y: { ticks: { color: cssVar("--muted"), callback: v => v + "%" }, grid: { color: cssVar("--line") } } },
-      plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => { const t = tl[c[0].dataIndex]; return `${t.k === "TW50h" ? "00631L" : "TQQQ"} ${t.in} → ${t.open ? "還抱著" : t.out}（${t.days} 天）`; }, label: c => `報酬 ${spct(tl[c.dataIndex].ret)}` } } } } });
+      scales: { x: { ticks: { maxTicksLimit: 6, color: cssVar("--muted") }, grid: { display: false } }, y: { ticks: { color: cssVar("--muted"), callback: v => amtMode ? fmt(v) + " 萬" : v + "%" }, grid: { color: cssVar("--line") } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => { const t = tl[c[0].dataIndex]; return `${t.k === "TW50h" ? "00631L" : "TQQQ"} ${t.in} → ${t.open ? "還抱著" : t.out}（${t.days} 天）`; }, label: c => { const t = tl[c.dataIndex]; const m = MON.jk && t.k === "TW50h" && MON.jk.rule.get(t.in); return m ? [`報酬 ${spct(t.ret)}`, `積電穩金進取：下 ${wan(m.amt)}，${m.pl >= 0 ? "賺" : "賠"} ${wan(Math.abs(m.pl))}`] : `報酬 ${spct(t.ret)}`; } } } } } });
 }
 
 /* ---------------- 說明 ---------------- */
