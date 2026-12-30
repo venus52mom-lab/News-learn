@@ -214,12 +214,15 @@ function capInit() { return +LS.get("cap", 0) || 6_000_000; }   // 總覽設定�
 function capital() {
   const H = holdings();
   const c0 = +LS.get("cap", 0);
-  if (c0 && LS.get("cap_force", true) !== false) return { total: c0, from: "你在總覽設定的初始投入總金額" };
+  if (c0 && LS.get("cap_force", true) !== false) return { total: c0, from: "你在總覽設定的初始投入總金額", init: true };
   if (H && H.v.total > 0) return { total: H.v.total, from: H.L ? "你的交易紀錄（持股市值＋剩下的現金）" : "你輸入的持股" };
   const c = LS.get("cap", null);
-  if (c) return { total: c, from: "你輸入的本金" };
-  return { total: 6_000_000, from: "預設 600 萬（在總覽最上面可以改）" };
+  if (c) return { total: c, from: "你輸入的本金", init: true };
+  return { total: 6_000_000, from: "預設 600 萬（在總覽最上面可以改）", init: true };
 }
+// 00631L 這個部位已經實現的賺賠（從上次月初調比例到現在；賠填負數）。只在用「初始投入總金額」算的時候用；有持股紀錄時，持股本身就反映了賺賠
+function pnl631() { return +LS.get("pnl631", 0) || 0; }
+function slMoney(sl, total, C) { const base = total * sl.w; return sl.key === "TW50h" && C && C.init ? Math.max(0, base + pnl631()) : base; }
 function priceOf(sl) {
   if (sl.key === "TW50h") return { p: px("00631L"), ccy: "元", unit: "股", sym: "00631L" };
   if (sl.key === "TQQQ200") return { p: px("TQQQ"), ccy: "美元", unit: "股", sym: "TQQQ" };
@@ -239,7 +242,7 @@ function orders(sls, cap, H) {
   const usePH = false;   // 0050 是正式的一個部位，不再用「暫放」
   const res = [];
   for (const sl of sls) {
-    const tgt = cap * sl.w * sl.stateNow;
+    const tgt = slMoney(sl, cap, capital()) * sl.stateNow;
     const cur = H ? H.v[sl.key] : null;
     res.push({ sl, tgt, cur, diff: cur == null ? null : tgt - cur });
     if (sl.key === "TW50h" && usePH) {
@@ -267,7 +270,7 @@ function newSignals(sls) {
 }
 function actionText(sl, from, to, cap) {
   const P = priceOf(sl);
-  const amt = cap * sl.w * Math.abs(to - from);
+  const amt = slMoney(sl, cap, capital()) * Math.abs(to - from);
   const sh = toShares(sl, amt);
   const verb = to > from ? "買進" : "賣出";
   const what = to === 0 ? `賣出全部 ${P.sym}` : to === 1 && from === 0 ? `買進 ${P.sym}（全倉）` : to === 0.5 && from === 0 ? `買進 ${P.sym}（半倉）` : to === 0.5 ? `賣掉一半 ${P.sym}` : `加碼到全倉 ${P.sym}`;
@@ -447,7 +450,7 @@ function planCard(sls, C, H, sig, where) {
   let did = false;
   // ① 訊號（只有 00631L 會有）
   for (const s of sig.filter(x => !x.acked)) {
-    const sl = s.sl, tgt = C.total * sl.w * s.ch.to, cur = H.v[sl.key] || 0, d = tgt - cur;
+    const sl = s.sl, tgt = slMoney(sl, C.total, C) * s.ch.to, cur = H.v[sl.key] || 0, d = tgt - cur;
     if (Math.abs(d) < Math.max(3000, tgt * 0.02)) continue;
     did = true;
     const trades = [{ key: sl.key, sym: "00631L", amt: d, sh: toShares(sl, d) }];
@@ -1311,12 +1314,12 @@ function nextOrdersCard(sls, C, H, sig) {
   const rows = []; let twBuy = 0, usBuy = 0, twSell = 0, usSell = 0;
   for (const sl of sls) {
     const P = priceOf(sl), us = ACCT[sl.key] === "us";
-    const tgt = C.total * sl.w * sl.stateNow, cur = H ? (H.v[sl.key] || 0) : null;
+    const tgt = slMoney(sl, C.total, C) * sl.stateNow, cur = H ? (H.v[sl.key] || 0) : null;
     const band = sl.band ?? (sl.kind === "hold" ? 0.15 : 0.08);
     const s = sigKeys.get(sl.key);
     let d = 0, why = "";
     if (s && !s.acked) {
-      d = H ? tgt - cur : C.total * sl.w * (s.ch.to - s.ch.from);
+      d = H ? slMoney(sl, C.total, C) * s.ch.to - cur : slMoney(sl, C.total, C) * (s.ch.to - s.ch.from);
       why = `訊號：${stateName(s.ch.from)} → ${stateName(s.ch.to)}`;
     } else if (RP && RP.out.find(o => o.sl.key === sl.key && o.hit)) {
       const o = RP.out.find(o => o.sl.key === sl.key);
@@ -1345,17 +1348,20 @@ function nextOrdersCard(sls, C, H, sig) {
     <div class="small">${any ? "照下面金額下單。股數是用最新收盤價估的，開盤價不同時以<b>金額</b>為準。" : "<b>全部不用動。</b>"}${monthly ? " 這天是<b>每月第一個交易日</b>，有做偏離檢查。" : ""}</div>
     <div class="tw" style="margin-top:8px"><table class="tbl small"><tr><th>部位</th><th>動作</th><th class="r">金額（台幣）</th><th class="r">約幾股</th><th>在哪下單</th></tr>${rows.join("")}</table></div>
     ${money.length ? `<div class="small" style="margin-top:8px">${money.join("<br>")}</div>` : ""}
-    <div class="muted small" style="margin-top:6px">金額依據：${esc(C.from)}，總資金 ${wan(C.total)}。${H ? "" : "還沒填持股，所以只算「訊號要變動的部分」；到「主角」頁填持股，就會改成「目標 − 你現在有的」。"}下完單到總覽的訊號橫幅按「我已經下單了」。</div></div>`;
+    <div class="muted small" style="margin-top:6px">金額依據：${esc(C.from)}，總資金 ${wan(C.total)}${C.init && pnl631() ? `；00631L 這個部位已實現 ${pnl631() > 0 ? "+" : "−"}${wan(Math.abs(pnl631()))}，所以 00631L 用 ${wan(slMoney(sls.find(x => x.key === "TW50h") || { key: "", w: 0 }, C.total, C))} 算` : ""}。${H ? "" : "還沒填持股，所以只算「訊號要變動的部分」；到「主角」頁填持股，就會改成「目標 − 你現在有的」。"}下完單到總覽的訊號橫幅按「我已經下單了」。</div></div>`;
 }
 
 // 總覽最上面：初始投入總金額（所有部位、下單金額、計劃書、提領頁的本金都跟它）
 function capCard(sls, C, H) {
-  const v = +LS.get("cap", 0) || 6_000_000, force = LS.get("cap_force", true) !== false;
-  const rows = sls.map(sl => `<tr><td>${esc(SHORT[sl.key] || sl.name)}</td><td class="r num">${Math.round(sl.w * 100)}%</td><td class="r num"><b>${wan(v * sl.w)}</b></td><td class="r num">${wan(v * sl.w * sl.stateNow)}</td><td class="small">${sl.kind === "hold" ? "長抱" : stateName(sl.stateNow) + (sl.stateNow < 1 ? `，其餘 ${wan(v * sl.w * (1 - sl.stateNow))} 留現金等訊號` : "")}</td></tr>`).join("");
+  const v = +LS.get("cap", 0) || 6_000_000, force = LS.get("cap_force", true) !== false, pl = pnl631();
+  const CI = { init: C ? !!C.init : true }, m = sl => slMoney(sl, v, CI);
+  const rows = sls.map(sl => `<tr><td>${esc(SHORT[sl.key] || sl.name)}</td><td class="r num">${Math.round(sl.w * 100)}%</td><td class="r num"><b>${wan(m(sl))}</b>${sl.key === "TW50h" && CI.init && pl ? `<div class="muted">${wan(v * sl.w)} ${pl > 0 ? "+" : "−"} ${wan(Math.abs(pl))}</div>` : ""}</td><td class="r num">${wan(m(sl) * sl.stateNow)}</td><td class="small">${sl.kind === "hold" ? "長抱" : stateName(sl.stateNow) + (sl.stateNow < 1 ? `，其餘 ${wan(m(sl) * (1 - sl.stateNow))} 留現金等訊號` : "")}</td></tr>`).join("");
   return `<div class="card" style="margin-top:12px"><h3>💰 初始投入總金額</h3>
     <form id="cap-home" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">
       <label class="f" style="min-width:0">台幣<input name="cap" type="number" inputmode="numeric" step="10000" min="0" value="${v}" style="max-width:12em"></label>
-      <button class="btn sm" type="submit">套用</button><span class="muted small">＝ ${wan(v)}</span></form>
+      <label class="f" style="min-width:0">00631L 已實現賺賠（賠填負數）<input name="pnl" type="number" inputmode="numeric" step="1000" value="${pl || 0}" style="max-width:10em"></label>
+      <button class="btn sm" type="submit">套用</button><span class="muted small">＝ ${wan(v)}${pl ? `；00631L 部位 ${wan(m(sls.find(x => x.key === "TW50h") || { key: "", w: 0 }))}` : ""}</span></form>
+    <div class="muted small" style="margin-top:4px">00631L 已實現賺賠：從上次「月初調比例」到現在，00631L 進出場<b>已經賣掉的</b>賺賠加起來（例如前兩次共賠 17 萬就填 -170000）。下單金額會用「分到的錢 ＋ 這個數字」算：賠了下次就少下一點、賺了就多下一點。每個月第一個交易日調完比例後，改回 0。</div>
     <div class="tw" style="margin-top:8px"><table class="tbl small"><tr><th>部位</th><th class="r">比例</th><th class="r">分到的錢</th><th class="r">現在該投入</th><th>狀態</th></tr>${rows}</table></div>
     <div class="muted small" style="margin-top:6px">改了按「套用」：下面的下單金額、「主角」頁、計劃書、提領頁的本金都會跟著變。
       ${H ? (force ? `目前用這個金額算。<a href="#" id="cap-use-hold">改用你填的持股市值（${wan(H.v.total)}）算</a>` : `目前用你填的持股市值 ${wan(H.v.total)} 算。<a href="#" id="cap-use-init">改回用初始投入總金額算</a>`) : ""}</div></div>`;
@@ -1363,7 +1369,7 @@ function capCard(sls, C, H) {
 function bindCapCard() {
   const f = $("#cap-home"); if (!f) return;
   f.addEventListener("submit", e => { e.preventDefault(); const v = Math.round(+new FormData(f).get("cap") || 0); if (!(v > 0)) return;
-    LS.set("cap", v); LS.set("cap_force", true); LS.set("pk_cap", v); LS.set("wd2", { ...(LS.get("wd2", {}) || {}), cap: v }); LS.set("calc", { ...(LS.get("calc", {}) || {}), cap: v }); renderHome(); });
+    LS.set("pnl631", Math.round(+new FormData(f).get("pnl") || 0)); LS.set("cap", v); LS.set("cap_force", true); LS.set("pk_cap", v); LS.set("wd2", { ...(LS.get("wd2", {}) || {}), cap: v }); LS.set("calc", { ...(LS.get("calc", {}) || {}), cap: v }); renderHome(); });
   const a = $("#cap-use-hold"); if (a) a.addEventListener("click", e => { e.preventDefault(); LS.set("cap_force", false); renderHome(); });
   const b = $("#cap-use-init"); if (b) b.addEventListener("click", e => { e.preventDefault(); LS.set("cap_force", true); renderHome(); });
 }
@@ -1382,7 +1388,7 @@ function renderHome() {
   for (const s of sig) {
     const a = actionText(s.sl, s.ch.from, s.ch.to, C.total);
     if (H) {                                   // 有持股／交易紀錄：用「目標 − 你現在已有的」算還要買賣多少（分批買過的會扣掉）
-      const tgt = C.total * s.sl.w * s.ch.to, cur = H.v[s.sl.key] || 0, d = tgt - cur;
+      const tgt = slMoney(s.sl, C.total, C) * s.ch.to, cur = H.v[s.sl.key] || 0, d = tgt - cur;
       a.amt = Math.abs(d); a.sh = toShares(s.sl, Math.abs(d)); a.rem = { tgt, cur, d };
       if (Math.abs(d) < Math.max(3000, tgt * 0.02)) a.what = `已經到位，不用再${d > 0 ? "買" : "賣"}`;
       else a.what = `${d > 0 ? "買進" : "賣出"} ${a.P.sym}`;
@@ -1637,7 +1643,7 @@ function switchCard(sls, C, H) {
 }
 function sleeveCard(sl, C, H) {
   const lv = sl.lvNow; const P = priceOf(sl);
-  const tgt = C.total * sl.w * sl.stateNow;
+  const tgt = slMoney(sl, C.total, C) * sl.stateNow;
   let rules = "", meter = "";
   if (sl.key === "TW50h") {
     rules = `<ul class="rules">
