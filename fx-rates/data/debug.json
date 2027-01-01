@@ -1,8 +1,8 @@
 {
- "time": "2027-01-01 16:04",
+ "time": "2027-01-02 00:36",
  "graph": 0,
  "gap_days": 0,
- "today": 19,
+ "today": 0,
  "XAU": 22,
  "XAG": 22,
  "esun_ccys": [
@@ -21,12 +21,9 @@
   "USD",
   "ZAR"
  ],
- "today_sources": {
-  "玉山": 10,
-  "兆豐": 9
- },
+ "today_sources": {},
  "fails": {},
- "minutes": 0.2,
+ "minutes": 0.0,
  "rows": {
   "USD": 2516,
   "HKD": 2516,
